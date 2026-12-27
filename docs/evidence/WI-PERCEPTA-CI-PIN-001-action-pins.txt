@@ -1,0 +1,14 @@
+Checked 2026-12-27: each pinned commit against the upstream tag named in its comment (git ls-remote).
+
+match  actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  v4  uses=2
+match  actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  v6  uses=18
+match  actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  v5  uses=9
+match  actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  v6  uses=7
+match  actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  v6  uses=3
+match  actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  v4  uses=10
+match  anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23  v1  uses=2
+match  openai/codex-action@72a8252ca7bc8723ad872daa57b92783c378dc11  v1  uses=2
+
+Still named by a tag or branch:
+  .github/workflows/limen-verify.yml:18:uses: actions/checkout@v4
+  .github/workflows/limen-verify.yml:21:uses: actions/setup-node@v4
