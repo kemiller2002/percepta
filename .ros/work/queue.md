@@ -26,7 +26,7 @@
 | WI-0014 | Upgrade to echelon-current 1.42.0 (Praxis 3.25.0, Ordo 1.20.0, Forma 1.0.1 with Echelon theme 1.1.0, Limen 0.9.1, Folio 0.4.1) | complete |  | medium |
 | WI-0015 | Upgrade to echelon-current 1.43.0 (Praxis 3.25.0 -> 3.26.0) | complete |  | medium |
 | WI-INDY-UI-001 | Add and validate Indy Init Percepta screen contracts | complete | percepta, indy-init | high |
-| WI-PERCEPTA-CI-PIN-001 | Pin workflow actions to commits | ready |  | medium |
+| WI-PERCEPTA-CI-PIN-001 | Pin workflow actions to commits | complete |  | medium |
 | WI-PERCEPTA-EX0002-EVAL | Record EX-PERCEPTA-2026-0002 frozen first-pass evaluation results | complete | percepta, experiment | high |
 | WI-PERCEPTA-EX0002-EVAL-ATTRIBUTION | Attribute EX-PERCEPTA-2026-0002 evaluation artifacts | complete | percepta, experiment | high |
 | WI-PERCEPTA-EX0003-ROS-REPAIR | Repair EX-PERCEPTA-2026-0003 ROS records | complete | percepta, experiment | high |
