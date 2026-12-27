@@ -4,7 +4,7 @@
   "repository": "percepta",
   "actor": "anthropic/claude-code",
   "startedAt": "2026-09-24T04:22:02.116Z",
-  "updatedAt": "2026-12-27T22:26:37.000Z",
+  "updatedAt": "2026-12-27T22:26:43.000Z",
   "baselineDirtyPaths": [],
   "workItems": [
     {
@@ -1065,13 +1065,43 @@
     {
       "id": "WI-PERCEPTA-EXP-MANUAL",
       "type": "task",
-      "state": "active",
-      "semanticState": "active",
-      "evidence": [],
-      "updatedAt": "2026-12-27T22:26:37.000Z",
+      "state": "complete",
+      "semanticState": "complete",
+      "evidence": [
+        {
+          "type": "implementation",
+          "path": ".github/workflows/percepta-experiment-0002.yml"
+        },
+        {
+          "type": "tests",
+          "path": ".github/workflows/percepta-experiment-0002.yml"
+        }
+      ],
+      "updatedAt": "2026-12-27T22:26:43.000Z",
       "telemetryExecutionIds": [
         "EXE-20261227T222638751Z-aac912cc"
-      ]
+      ],
+      "latestCheckpoint": {
+        "id": "976d3deb2fb5e75395f61ad1",
+        "recordedAt": "2026-12-27T22:26:41.000Z",
+        "executionId": "EXE-20261227T222638751Z-aac912cc",
+        "repository": "percepta",
+        "branch": "claude/experiment-manual-start",
+        "commit": "b87039c9ee58a47bebd9ebb6aea391993f696bde",
+        "remote": {
+          "name": "origin",
+          "url": "https://github.com/kemiller2002/percepta"
+        },
+        "remoteBranch": "claude/experiment-manual-start",
+        "remoteCommit": "b87039c9ee58a47bebd9ebb6aea391993f696bde",
+        "summary": "Run the cross-provider experiment only when started by hand: applied and pushed",
+        "nextAction": "Complete",
+        "verification": {
+          "status": "verified",
+          "mechanism": "git-remote-observation"
+        }
+      },
+      "completedAt": "2026-12-27T22:26:43.000Z"
     }
   ]
 }

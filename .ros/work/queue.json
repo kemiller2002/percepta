@@ -597,10 +597,10 @@
       "description": "Any change to the workflow file on main started four paid model runs.",
       "tags": [],
       "priority": "medium",
-      "status": "ready",
+      "status": "complete",
       "attachments": [],
       "createdAt": "2026-12-27T22:26:36.000Z",
-      "updatedAt": "2026-12-27T22:26:37.000Z",
+      "updatedAt": "2026-12-27T22:26:43.000Z",
       "createdBy": "claude-code",
       "createdByActor": {
         "kind": "agent",
