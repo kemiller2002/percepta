@@ -4,7 +4,7 @@
   "repository": "percepta",
   "actor": "anthropic/claude-code",
   "startedAt": "2026-09-24T04:22:02.116Z",
-  "updatedAt": "2026-11-26T00:37:31Z",
+  "updatedAt": "2026-12-27T21:31:48.000Z",
   "baselineDirtyPaths": [],
   "workItems": [
     {
@@ -1020,6 +1020,47 @@
         }
       },
       "completedAt": "2026-11-26T00:37:31Z"
+    },
+    {
+      "id": "WI-PERCEPTA-CI-PIN-001",
+      "type": "task",
+      "state": "complete",
+      "semanticState": "complete",
+      "evidence": [
+        {
+          "type": "implementation",
+          "path": ".github/workflows/percepta-core.yml"
+        },
+        {
+          "type": "tests",
+          "path": "docs/evidence/WI-PERCEPTA-CI-PIN-001-action-pins.txt"
+        }
+      ],
+      "updatedAt": "2026-12-27T21:31:48.000Z",
+      "telemetryExecutionIds": [
+        "EXE-20261227T213143521Z-27e169d4"
+      ],
+      "latestCheckpoint": {
+        "id": "2c3d86ab9626d94136b9cc38",
+        "recordedAt": "2026-12-27T21:31:47.000Z",
+        "executionId": "EXE-20261227T213143521Z-27e169d4",
+        "repository": "percepta",
+        "branch": "claude/pin-actions",
+        "commit": "99bc08ea365d4a0c6c79b092fbb553246925c2cd",
+        "remote": {
+          "name": "origin",
+          "url": "https://github.com/kemiller2002/percepta"
+        },
+        "remoteBranch": "claude/pin-actions",
+        "remoteCommit": "99bc08ea365d4a0c6c79b092fbb553246925c2cd",
+        "summary": "Pin workflow actions to commits: applied and pushed",
+        "nextAction": "Complete",
+        "verification": {
+          "status": "verified",
+          "mechanism": "git-remote-observation"
+        }
+      },
+      "completedAt": "2026-12-27T21:31:48.000Z"
     }
   ]
 }
