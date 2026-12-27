@@ -4,7 +4,7 @@
   "repository": "percepta",
   "actor": "anthropic/claude-code",
   "startedAt": "2026-09-24T04:22:02.116Z",
-  "updatedAt": "2026-12-27T21:31:48.000Z",
+  "updatedAt": "2026-12-27T22:26:37.000Z",
   "baselineDirtyPaths": [],
   "workItems": [
     {
@@ -1061,6 +1061,17 @@
         }
       },
       "completedAt": "2026-12-27T21:31:48.000Z"
+    },
+    {
+      "id": "WI-PERCEPTA-EXP-MANUAL",
+      "type": "task",
+      "state": "active",
+      "semanticState": "active",
+      "evidence": [],
+      "updatedAt": "2026-12-27T22:26:37.000Z",
+      "telemetryExecutionIds": [
+        "EXE-20261227T222638751Z-aac912cc"
+      ]
     }
   ]
 }

@@ -590,6 +590,27 @@
       },
       "source": "manual",
       "sourceReference": null
+    },
+    {
+      "id": "WI-PERCEPTA-EXP-MANUAL",
+      "title": "Run the cross-provider experiment only when started by hand",
+      "description": "Any change to the workflow file on main started four paid model runs.",
+      "tags": [],
+      "priority": "medium",
+      "status": "ready",
+      "attachments": [],
+      "createdAt": "2026-12-27T22:26:36.000Z",
+      "updatedAt": "2026-12-27T22:26:37.000Z",
+      "createdBy": "claude-code",
+      "createdByActor": {
+        "kind": "agent",
+        "id": "claude-code",
+        "provider": "anthropic",
+        "model": "unknown",
+        "runtime": "claude-code"
+      },
+      "source": "manual",
+      "sourceReference": null
     }
   ]
 }
