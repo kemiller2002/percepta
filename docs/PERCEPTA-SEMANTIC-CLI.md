@@ -108,7 +108,9 @@ percepta verify \
 - Evidence contract `1.0.0` requires `--url` to identify a local file (a path
   or `file://` URL), so the validator can bind its bytes to the recorded source
   revision. HTTP(S) targets are rejected rather than recorded without provenance.
-- Pass one `--fixture` for each state the contract declares. Without fixtures,
+- Pass one `--fixture` for each state the contract declares, including one for
+  every condition a state projection or a conditional region uses. Every
+  matching fixture is checked. Without fixtures,
   state-projection and interaction evidence is `Unavailable` and the run
   fails.
 - `--semantic-review PATH` attaches external semantic-review evidence. It is

@@ -108,7 +108,19 @@ A fixture contains active domain predicates and known capability legality:
 }
 ```
 
-If a declared projection has no fixture coverage, state-projection evidence is `Unavailable`, not `Passed`.
+A region whose contract visibility is `when` a predicate must be visible in every fixture that activates that predicate. This is state-projection evidence.
+
+Every supplied fixture is checked against every obligation it activates, not only the first match. State-projection and interaction evidence cite only the fixtures that were exercised.
+
+If a declared projection or a conditional region has no fixture coverage, state-projection evidence is `Unavailable`, not `Passed`.
+
+## What counts as visible
+
+Required regions, observations, unavailable explanations and blocker links must be rendered: not `hidden`, not `display: none`, not `visibility: hidden`, and not empty in size. Neither the element nor an ancestor may have `opacity: 0`. A transparent element gets up to two seconds to become visible, so one that fades in passes.
+
+Capability controls must be rendered, but their opacity is not checked, because a styled control may sit over a transparent native input.
+
+These cases are not detected: text that is off-screen, clipped or the same colour as its background, transparent text inside an opaque hooked element, and an element that is nearly transparent, transparent through a filter or mask, or covered by another element.
 
 ## Evidence
 

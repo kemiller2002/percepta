@@ -160,6 +160,29 @@ step "Evidence contract v1.0.0 positive, reproducibility and negative matrix"
   "$bin_dir/percepta-artifact.json" \
   "$work/evidence-contract"
 
+step "Updating existing visual baselines produces valid evidence"
+sed 's|<h1>Investigation Workspace</h1>|<h1>Investigation Workspace, restyled</h1>|' fixtures/index.html > fixtures/restyled.html
+git add fixtures/restyled.html
+git commit -qm "fixture: intended visual change"
+for page in index restyled; do
+  run "$percepta" verify \
+    --contract .percepta/contracts/indy-init-investigation-workspace.json \
+    --url "fixtures/$page.html" \
+    --fixture fixtures/blocked.json \
+    --fixture fixtures/legal.json \
+    --semantic-review fixtures/semantic-review.json \
+    --baselines evidence/updated-baselines \
+    --update-baselines \
+    --out "evidence/update-$page.json"
+  [ "$code" -eq 0 ] || fail "baseline update from $page.html exited $code"
+done
+run "$percepta" validate-evidence \
+  --evidence evidence/update-restyled.json \
+  --source-root "$consumer" \
+  --trusted-artifact-metadata "$bin_dir/percepta-artifact.json" \
+  --out evidence/update-restyled.validation.json
+[ "$code" -eq 0 ] || fail "evidence from updating existing baselines is not VALID (exit $code): $(cat evidence/update-restyled.validation.json)"
+
 step "Canonical verification without fixtures fails closed"
 run "$percepta" verify \
   --contract .percepta/contracts/indy-init-investigation-workspace.json \

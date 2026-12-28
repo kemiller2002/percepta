@@ -109,7 +109,7 @@ module BrowserVerification =
             | Some reason -> Unavailable reason
             | None -> Passed
 
-    let private visible (page: IPage) selector =
+    let private rendered (page: IPage) selector =
         task {
             let locator = page.Locator(selector)
             let! count = locator.CountAsync()
@@ -120,15 +120,38 @@ module BrowserVerification =
                 return! locator.First.IsVisibleAsync()
         }
 
-    let private nonEmptyText (page: IPage) selector =
+    /// Rendered, and neither the element nor an ancestor is fully transparent. A transparent element gets
+    /// up to two seconds to become visible, so content that fades in still counts.
+    let private visible (page: IPage) selector =
         task {
-            let locator = page.Locator(selector)
-            let! count = locator.CountAsync()
+            let! isRendered = rendered page selector
 
-            if count = 0 then
+            if not isRendered then
                 return false
             else
-                let! text = locator.First.InnerTextAsync()
+                return!
+                    page.Locator(selector).First.EvaluateAsync<bool>(
+                        """async el => {
+                          const lineage = node => node ? [node, ...lineage(node.assignedSlot ?? node.parentElement ?? node.getRootNode().host)] : [];
+                          const nodes = lineage(el);
+                          const opaque = () => nodes.every(node => getComputedStyle(node).opacity !== '0');
+                          const deadline = performance.now() + 2000;
+                          const settled = () => opaque() || performance.now() >= deadline
+                            ? opaque()
+                            : new Promise(requestAnimationFrame).then(settled);
+                          return settled();
+                        }"""
+                    )
+        }
+
+    let private visibleText (page: IPage) selector =
+        task {
+            let! isVisible = visible page selector
+
+            if not isVisible then
+                return false
+            else
+                let! text = page.Locator(selector).First.InnerTextAsync()
                 return not (String.IsNullOrWhiteSpace text)
         }
 
@@ -159,19 +182,19 @@ module BrowserVerification =
                     ()
 
             if contract.ForbiddenPatterns |> List.contains ChatOnlyPrimaryInterface then
-                let! chatOnly = visible page "[data-percepta-chat-primary=\"true\"]"
+                let! chatOnly = rendered page "[data-percepta-chat-primary=\"true\"]"
 
                 if chatOnly then
                     problems.Add("Chat-only primary interface marker is present.")
 
             if contract.ForbiddenPatterns |> List.contains UnsupportedConfidencePercentage then
-                let! unsupported = visible page "[data-percepta-confidence-kind=\"unsupported\"]"
+                let! unsupported = rendered page "[data-percepta-confidence-kind=\"unsupported\"]"
 
                 if unsupported then
                     problems.Add("Unsupported confidence percentage is visible.")
 
             if contract.ForbiddenPatterns |> List.contains LinearizeCompetingHypotheses then
-                let! linearized = visible page "[data-percepta-linearized-competing=\"true\"]"
+                let! linearized = rendered page "[data-percepta-linearized-competing=\"true\"]"
 
                 if linearized then
                     problems.Add("Competing hypotheses are forced into a linearized flow.")
@@ -224,31 +247,58 @@ module BrowserVerification =
                     []
         }
 
+    let private conditionalRegions (contract: ScreenContract) =
+        contract.Regions
+        |> List.choose (fun region ->
+            match region.Visibility with
+            | VisibleWhen predicate -> Some(predicateId predicate, region.Id)
+            | _ -> None)
+
+    /// Every fixture is checked against each state projection and conditional region its predicates activate.
     let private checkStateProjections (page: IPage) (contract: ScreenContract) (fixtures: Fixture list) =
         task {
             let problems = ResizeArray<string>()
-            let uncovered = ResizeArray<string>()
 
-            for projection in contract.StateProjections do
-                let predicate = predicateId projection.When
+            let obligations =
+                (contract.StateProjections
+                 |> List.collect (fun projection ->
+                     projection.RequiredObservations
+                     |> List.map (fun observation ->
+                         let id = observationId observation.Id
+                         predicateId projection.When, $"observation '{id}'", $"[data-percepta-observation=\"{id}\"]")))
+                @ (conditionalRegions contract
+                   |> List.map (fun (predicate, region) ->
+                       predicate, $"region '{regionId region}'", $"[data-percepta-region=\"{regionId region}\"]"))
 
-                match fixtures |> List.tryFind (fun fixture -> Set.contains predicate fixture.Predicates) with
-                | None ->
-                    uncovered.Add predicate
-                | Some fixture ->
-                    do! applyFixture page fixture
+            let conditions =
+                (contract.StateProjections |> List.map (fun projection -> predicateId projection.When))
+                @ (conditionalRegions contract |> List.map fst)
+                |> List.distinct
 
-                    for observation in projection.RequiredObservations do
-                        let! isVisible =
-                            visible page $"[data-percepta-observation=\"{observationId observation.Id}\"]"
+            let uncovered =
+                conditions
+                |> List.filter (fun predicate ->
+                    fixtures |> List.forall (fun fixture -> not (Set.contains predicate fixture.Predicates)))
+
+            let exercised =
+                fixtures
+                |> List.filter (fun fixture ->
+                    conditions |> List.exists (fun predicate -> Set.contains predicate fixture.Predicates))
+
+            for fixture in exercised do
+                do! applyFixture page fixture
+
+                for predicate, subject, selector in obligations do
+                    if Set.contains predicate fixture.Predicates then
+                        let! isVisible = visible page selector
 
                         if not isVisible then
                             problems.Add(
-                                $"Fixture '{fixture.Name}' activates '{predicate}', but observation '{observationId observation.Id}' is not visible."
+                                $"Fixture '{fixture.Name}' activates '{predicate}', but {subject} is not visible."
                             )
 
             let unavailable =
-                if uncovered.Count = 0 then
+                if List.isEmpty uncovered then
                     None
                 else
                     let uncoveredText = String.concat ", " uncovered
@@ -258,13 +308,26 @@ module BrowserVerification =
                 evidence
                     StateProjection
                     (statusFromProblems unavailable (List.ofSeq problems))
-                    (if problems.Count = 0 && uncovered.Count = 0 then
+                    (if problems.Count = 0 && List.isEmpty uncovered then
                          "All declared state projections are exercised and visible."
                      else
                          "State projection coverage is incomplete or incorrect.")
-                    (fixtures |> List.map (fun fixture -> fixture.Name))
+                    (exercised |> List.map (fun fixture -> fixture.Name))
         }
 
+    /// The legality a capability obligation applies to; exposure applies whatever the legality.
+    let private legalityOf =
+        function
+        | MustExpose _ -> None
+        | MustEnableWhenLegal id -> Some(capabilityId id, "legal")
+        | MustDisableWhenIllegal id
+        | MustExplainWhenUnavailable id
+        | MustNavigateToBlocker id -> Some(capabilityId id, "illegal")
+
+    let private declares (id, legality) (fixture: Fixture) =
+        Map.tryFind id fixture.Capabilities = Some legality
+
+    /// Every fixture is checked against each capability obligation its declared legality activates.
     let private checkInteraction (page: IPage) (contract: ScreenContract) (fixtures: Fixture list) =
         task {
             let problems = ResizeArray<string>()
@@ -282,16 +345,22 @@ module BrowserVerification =
                 let id = capabilityId capability
                 let selector = $"[data-percepta-capability=\"{id}\"]"
 
+                let matching =
+                    legalityOf projection
+                    |> Option.map (fun legality -> fixtures |> List.filter (declares legality))
+                    |> Option.defaultValue []
+
                 match projection with
                 | MustExpose _ ->
-                    let! isVisible = visible page selector
+                    let! isVisible = rendered page selector
 
                     if not isVisible then
                         problems.Add($"Capability '{id}' is not exposed.")
                 | MustEnableWhenLegal _ ->
-                    match fixtures |> List.tryFind (fun fixture -> Map.tryFind id fixture.Capabilities = Some "legal") with
-                    | None -> unavailable.Add($"No fixture declares capability '{id}' legal.")
-                    | Some fixture ->
+                    if List.isEmpty matching then
+                        unavailable.Add($"No fixture declares capability '{id}' legal.")
+
+                    for fixture in matching do
                         do! applyFixture page fixture
                         let locator = page.Locator(selector)
                         let! count = locator.CountAsync()
@@ -304,9 +373,10 @@ module BrowserVerification =
                             if disabled then
                                 problems.Add($"Capability '{id}' is disabled even though fixture '{fixture.Name}' declares it legal.")
                 | MustDisableWhenIllegal _ ->
-                    match fixtures |> List.tryFind (fun fixture -> Map.tryFind id fixture.Capabilities = Some "illegal") with
-                    | None -> unavailable.Add($"No fixture declares capability '{id}' illegal.")
-                    | Some fixture ->
+                    if List.isEmpty matching then
+                        unavailable.Add($"No fixture declares capability '{id}' illegal.")
+
+                    for fixture in matching do
                         do! applyFixture page fixture
                         let locator = page.Locator(selector)
                         let! count = locator.CountAsync()
@@ -320,43 +390,52 @@ module BrowserVerification =
                             if not disabled && ariaDisabled <> "true" then
                                 problems.Add($"Capability '{id}' remains executable in illegal fixture '{fixture.Name}'.")
                 | MustExplainWhenUnavailable _ ->
-                    match fixtures |> List.tryFind (fun fixture -> Map.tryFind id fixture.Capabilities = Some "illegal") with
-                    | None -> unavailable.Add($"No fixture declares capability '{id}' unavailable.")
-                    | Some fixture ->
+                    if List.isEmpty matching then
+                        unavailable.Add($"No fixture declares capability '{id}' unavailable.")
+
+                    for fixture in matching do
                         do! applyFixture page fixture
-                        let! hasReason = nonEmptyText page $"[data-percepta-unavailable-reason-for=\"{id}\"]"
+                        let! hasReason = visibleText page $"[data-percepta-unavailable-reason-for=\"{id}\"]"
 
                         if not hasReason then
-                            problems.Add($"Capability '{id}' has no visible unavailable explanation.")
+                            problems.Add($"Capability '{id}' has no visible unavailable explanation in fixture '{fixture.Name}'.")
                 | MustNavigateToBlocker _ ->
-                    match fixtures |> List.tryFind (fun fixture -> Map.tryFind id fixture.Capabilities = Some "illegal") with
-                    | None -> unavailable.Add($"No fixture declares capability '{id}' blocked.")
-                    | Some fixture ->
+                    if List.isEmpty matching then
+                        unavailable.Add($"No fixture declares capability '{id}' blocked.")
+
+                    for fixture in matching do
                         do! applyFixture page fixture
-                        let locator = page.Locator($"[data-percepta-blocker-link-for=\"{id}\"]")
+                        let linkSelector = $"[data-percepta-blocker-link-for=\"{id}\"]"
+                        let locator = page.Locator(linkSelector)
                         let! count = locator.CountAsync()
 
                         if count = 0 then
-                            problems.Add($"Capability '{id}' has no visible path to blocking information.")
+                            problems.Add($"Capability '{id}' has no visible path to blocking information in fixture '{fixture.Name}'.")
                         else
-                            let! isVisible = locator.First.IsVisibleAsync()
+                            let! isVisible = visible page linkSelector
 
                             if not isVisible then
-                                problems.Add($"Capability '{id}' has no visible path to blocking information.")
+                                problems.Add($"Capability '{id}' has no visible path to blocking information in fixture '{fixture.Name}'.")
 
                             let! href = locator.First.GetAttributeAsync("href")
 
                             if String.IsNullOrWhiteSpace href || not (href.StartsWith("#", StringComparison.Ordinal)) then
-                                problems.Add($"Capability '{id}' blocker navigation does not target an in-page blocker.")
+                                problems.Add($"Capability '{id}' blocker navigation does not target an in-page blocker in fixture '{fixture.Name}'.")
                             else
                                 let targetId = href.Substring(1)
                                 let! targetCount = page.Locator($"#{targetId}").CountAsync()
 
                                 if targetCount = 0 then
-                                    problems.Add($"Capability '{id}' blocker target '#{targetId}' does not exist.")
+                                    problems.Add($"Capability '{id}' blocker target '#{targetId}' does not exist in fixture '{fixture.Name}'.")
 
             let unavailableReason =
                 if unavailable.Count = 0 then None else Some(String.concat " | " unavailable)
+
+            let exercised =
+                let legalities = contract.Capabilities |> List.choose legalityOf
+
+                fixtures
+                |> List.filter (fun fixture -> legalities |> List.exists (fun legality -> declares legality fixture))
 
             return
                 evidence
@@ -366,7 +445,7 @@ module BrowserVerification =
                          "Capability exposure and legality projections are correct."
                      else
                          "Interaction verification is incomplete or incorrect.")
-                    (fixtures |> List.map (fun fixture -> fixture.Name))
+                    (exercised |> List.map (fun fixture -> fixture.Name))
         }
 
     /// Presses Tab until every expected capability was focused or the budget is spent.
@@ -733,7 +812,8 @@ module BrowserVerification =
 
                     let stateDependent =
                         [
-                            if not (List.isEmpty contract.StateProjections) then StateProjection
+                            if not (List.isEmpty contract.StateProjections && List.isEmpty (conditionalRegions contract)) then
+                                StateProjection
                             if legalityDependent contract then Interaction
                         ]
 

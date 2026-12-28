@@ -263,39 +263,62 @@ jobs:
           run_lane treatment-b claude treatment
 
           python3 - <<'PY'
-          import csv, json, pathlib
+          import csv, json, pathlib, sys
           root = pathlib.Path("artifacts/percepta/experiment-0002")
+
+
+          def evaluated(exit_code, evidence):
+              # A verdict needs a finished run that passed, or that observed a required failure.
+              # Unavailable evidence alone says nothing about the implementation. A page without
+              # window.__perceptaSetState, which the brief requires, also gets no verdict here.
+              return exit_code in (0, 3) and evidence is not None and (
+                  evidence["complete"]
+                  or any(r["required"] and r["status"] == "Failed" for r in evidence["results"])
+              )
+
+
+          def passes(group):
+              return sum(r["complete"] for r in group) if all(r["evaluated"] for r in group) else None
+
+
           rows = []
           with open(root / "summary.tsv", newline="") as f:
               for lane, provider, condition, exit_code, complete in csv.reader(f, delimiter="\t"):
                   evidence_path = root / f"{lane}.evidence.json"
                   evidence = json.load(open(evidence_path)) if evidence_path.exists() else None
+                  has_verdict = evaluated(int(exit_code), evidence)
                   rows.append({
                       "lane": lane,
                       "provider": provider,
                       "condition": condition,
                       "exitCode": int(exit_code),
-                      "complete": complete == "true",
+                      "evaluated": has_verdict,
+                      "complete": complete == "true" if has_verdict else None,
                       "results": evidence.get("results", []) if evidence else []
                   })
 
           controls = [r for r in rows if r["condition"] == "control"]
           treatments = [r for r in rows if r["condition"] == "treatment"]
+          unevaluated = [r["lane"] for r in rows if not r["evaluated"]]
           result = {
               "schemaVersion": 1,
               "experiment": "EX-PERCEPTA-2026-0002",
               "baselineSha": "cb8b2f4324b9016773d4f5a6b97ec086d5b8d637",
               "rows": rows,
-              "controlFirstPassPasses": sum(r["complete"] for r in controls),
+              "controlFirstPassPasses": passes(controls),
               "controlCount": len(controls),
-              "treatmentFirstPassPasses": sum(r["complete"] for r in treatments),
-              "treatmentCount": len(treatments)
+              "treatmentFirstPassPasses": passes(treatments),
+              "treatmentCount": len(treatments),
+              "unevaluatedLanes": unevaluated
           }
           json.dump(result, open(root / "results.json", "w"), indent=2)
           print(json.dumps(result, indent=2))
+          if unevaluated:
+              sys.exit("No verdict for: " + ", ".join(unevaluated) + ". Their condition has no first-pass count.")
           PY
 
       - name: Upload experiment results
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: percepta-experiment-0002-results

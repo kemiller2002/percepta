@@ -91,7 +91,8 @@ Outcomes:
 | `stateInjection: true` | absent | `Failed: STATE-INJECTION-MISSING` |
 | `stateInjection: false` | any | `Unavailable: STATE-INJECTION-UNSUPPORTED` (blocks completion) |
 
-State-dependent evidence is `state-projection`, and `interaction` when the contract has legality
+State-dependent evidence is `state-projection` when the contract has state projections or regions
+visible only under a predicate, and `interaction` when the contract has legality
 obligations (enable when legal, disable/explain when illegal, navigate to blocker). A failure found
 by the checks themselves is never downgraded.
 
@@ -109,8 +110,8 @@ for Percepta.
 |---|---|
 | Screen identity | exactly one `data-percepta-screen` equal to `appScreen` |
 | State injection | hook declared, present and awaited; see above |
-| Required actions | capability exposed; enabled when legal; disabled, explained and linked to its blocker when illegal |
-| Error states | state projections for every fixture predicate, including error predicates |
+| Required actions | capability exposed; in every fixture that declares its legality: enabled when legal; disabled, explained and linked to its blocker when illegal |
+| Error states | state projections and conditional regions, in every fixture that activates their predicate, including error predicates |
 | Keyboard | in every fixture state, each visible enabled capability is reachable with Tab from the start of the document and shows a focus indicator; no positive `tabindex` |
 | Responsive | required regions and observations visible at each contract breakpoint; no horizontal overflow |
 | Component boundaries | each region is exactly one element; regions do not nest; capability hooks sit on native interactive controls (`button`, `a[href]`, form controls, `summary`, or an interactive ARIA role) |

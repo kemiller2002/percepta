@@ -46,10 +46,13 @@ let target appScreen stateInjection : BrowserVerification.ScreenTarget =
         ReadyTimeoutMs = 5000.0
     }
 
-let run name appScreen stateInjection relative fixtures =
+let runWith contract name appScreen stateInjection relative fixtures =
     (BrowserVerification.verifyBound (target appScreen stateInjection) (options name relative fixtures) contract)
         .GetAwaiter()
         .GetResult()
+
+let run name appScreen stateInjection relative fixtures =
+    runWith contract name appScreen stateInjection relative fixtures
 
 let statusOf kind (results: BrowserVerification.AdapterEvidence list) =
     results |> List.find (fun result -> result.Kind = kind) |> _.Status
@@ -58,6 +61,14 @@ let failedWith (marker: string) =
     function
     | Failed reason -> reason.Contains(marker, StringComparison.Ordinal)
     | _ -> false
+
+let unavailableWith (marker: string) =
+    function
+    | Unavailable reason -> reason.Contains(marker, StringComparison.Ordinal)
+    | _ -> false
+
+let referencesOf kind (results: BrowserVerification.AdapterEvidence list) =
+    results |> List.find (fun result -> result.Kind = kind) |> _.EvidenceReferences
 
 let verdictFor results =
     let records: Evidence.EvidenceRecord list =
@@ -95,6 +106,23 @@ let declaredNoInjection = run "declared-no-injection" "investigation-workspace" 
 let untabbable = run "untabbable" "investigation-workspace" true "index.html?untabbable#/workspace" stateFixtures
 let duplicateRegion = run "duplicate-region" "investigation-workspace" true "index.html?dupregion#/workspace" stateFixtures
 
+let runVariant variant fixtures =
+    run variant "investigation-workspace" true $"index.html?{variant}#/workspace" fixtures
+
+let withoutProjections = { contract with StateProjections = [] }
+let twoBlockedStates = stateFixtures @ [ "bound-app/blocked-again.json" ]
+
+let conditionalRegionMissing = runVariant "noconditional" stateFixtures
+let conditionUncovered = runWith withoutProjections "condition-uncovered" "investigation-workspace" true "index.html#/workspace" [ "indy-init/legal.json" ]
+let conditionNoInjection = runWith withoutProjections "condition-no-injection" "investigation-workspace" false "index.html#/workspace" stateFixtures
+let everyState = run "every-state" "investigation-workspace" true "index.html#/workspace" twoBlockedStates
+let laterStateDefect = runVariant "seconddefect" twoBlockedStates
+let undisplayedReason = runVariant "undisplayedreason" stateFixtures
+let transparentReason = runVariant "transparentreason" stateFixtures
+let transparentScreen = runVariant "transparent" stateFixtures
+let fadingIn = runVariant "fadein" stateFixtures
+let fadingInLate = runVariant "latefadein" stateFixtures
+
 let checks =
     [
         "bound screen with async state hook passes every required kind",
@@ -130,6 +158,50 @@ let checks =
         "NEGATIVE CONTROL: duplicated region boundary fails structural",
         (failedWith "boundaries" (statusOf Structural duplicateRegion)),
         describe duplicateRegion
+        "NEGATIVE CONTROL: region missing while its condition holds fails state projection",
+        (failedWith "region 'contradictions' is not visible" (statusOf StateProjection conditionalRegionMissing)),
+        describe conditionalRegionMissing
+        "conditional region no fixture activates leaves state projection unavailable, not passed",
+        (unavailableWith "contradictions-present" (statusOf StateProjection conditionUncovered)),
+        describe conditionUncovered
+        "conditional regions without state injection leave state projection unavailable, not passed",
+        (unavailableWith "STATE-INJECTION-UNSUPPORTED" (statusOf StateProjection conditionNoInjection)),
+        describe conditionNoInjection
+        "every matching state passes on the conforming screen",
+        (verdictFor everyState = Binding.Pass),
+        describe everyState
+        "only the states a check exercised are cited",
+        ([ StateProjection; Interaction ]
+         |> List.forall (fun kind -> referencesOf kind everyState = [ "blocked-investigation"; "blocked-again" ])),
+        $"{referencesOf StateProjection everyState}; {referencesOf Interaction everyState}"
+        "NEGATIVE CONTROL: observation missing only in a later matching state fails state projection",
+        (failedWith "Fixture 'blocked-again'" (statusOf StateProjection laterStateDefect)),
+        describe laterStateDefect
+        "NEGATIVE CONTROL: illegal action enabled only in a later matching state fails interaction",
+        (failedWith "remains executable in illegal fixture 'blocked-again'" (statusOf Interaction laterStateDefect)),
+        describe laterStateDefect
+        "NEGATIVE CONTROL: explanation missing only in a later matching state fails interaction",
+        (failedWith "no visible unavailable explanation in fixture 'blocked-again'" (statusOf Interaction laterStateDefect)),
+        describe laterStateDefect
+        "NEGATIVE CONTROL: blocker link missing only in a later matching state fails interaction",
+        (failedWith "no visible path to blocking information in fixture 'blocked-again'" (statusOf Interaction laterStateDefect)),
+        describe laterStateDefect
+        "NEGATIVE CONTROL: explanation that is not displayed fails interaction",
+        (failedWith "no visible unavailable explanation" (statusOf Interaction undisplayedReason)),
+        describe undisplayedReason
+        "NEGATIVE CONTROL: fully transparent explanation fails interaction",
+        (failedWith "no visible unavailable explanation" (statusOf Interaction transparentReason)),
+        describe transparentReason
+        "NEGATIVE CONTROL: fully transparent screen fails structural, state projection and responsive",
+        ([ Structural; StateProjection; Responsive ]
+         |> List.forall (fun kind -> match statusOf kind transparentScreen with Failed _ -> true | _ -> false)),
+        describe transparentScreen
+        "explanation that fades in passes interaction",
+        (statusOf Interaction fadingIn = Passed),
+        describe fadingIn
+        "explanation whose fade has not started yet passes interaction",
+        (statusOf Interaction fadingInLate = Passed),
+        describe fadingInLate
     ]
 
 let failures = checks |> List.filter (fun (_, passed, _) -> not passed)

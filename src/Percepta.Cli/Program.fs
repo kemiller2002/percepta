@@ -346,7 +346,8 @@ module Cli =
                                         url
                                         fixtures
                                         semanticReviewPath
-                                        baselines
+                                        // Updating replaces the baselines without comparing them, so they are not inputs.
+                                        (if options.UpdateBaselines then None else Some baselines)
                                 with
                                 | Error error ->
                                     eprintfn "%s" error
