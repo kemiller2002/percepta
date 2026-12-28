@@ -618,10 +618,10 @@
       "description": null,
       "tags": [],
       "priority": "medium",
-      "status": "ready",
+      "status": "complete",
       "attachments": [],
       "createdAt": "2026-12-28T03:02:10Z",
-      "updatedAt": "2026-12-28T03:02:10Z",
+      "updatedAt": "2026-12-28T03:02:14Z",
       "createdBy": "unknown",
       "createdByActor": {
         "kind": "agent",
