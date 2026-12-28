@@ -24,7 +24,8 @@ collection rules:
 `inputDigest` hashes the canonical array of complete input identity objects:
 `role`, `path`, `digest`, `digestAlgorithm`. Inputs include the normalized
 screen contract, local rendered target, state fixtures, supplied semantic
-review, and any visual baselines that existed before execution.
+review, and any visual baselines that existed before execution. A run with
+`--update-baselines` replaces baselines without comparing them, so it lists none.
 
 Source-controlled inputs (`contract`, `target`, `fixture`, and
 `semantic-review`) must also match the Git blob at `sourceRevision`. A visual

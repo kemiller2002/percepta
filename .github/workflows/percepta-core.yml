@@ -17,8 +17,10 @@ on:
       - "research/experiments/**"
       - "research/hypotheses/**"
       - "tests/fixtures/**"
+      - "tests/experiment-0002-scoring.sh"
       - ".percepta/contracts/**"
       - ".github/workflows/percepta-core.yml"
+      - ".github/workflows/percepta-experiment-0002.yml"
       - "global.json"
       - "Directory.Packages.props"
   pull_request:
@@ -32,8 +34,10 @@ on:
       - "tests/Percepta.Core.Tests/**"
       - "tests/Percepta.Binding.Tests/**"
       - "tests/fixtures/**"
+      - "tests/experiment-0002-scoring.sh"
       - ".percepta/contracts/**"
       - ".github/workflows/percepta-core.yml"
+      - ".github/workflows/percepta-experiment-0002.yml"
       - "global.json"
       - "Directory.Packages.props"
   workflow_dispatch:
@@ -78,6 +82,9 @@ jobs:
 
       - name: Run Percepta.Core tests
         run: dotnet run --project tests/Percepta.Core.Tests/Percepta.Core.Tests.fsproj --configuration Release
+
+      - name: Check experiment 0002 scoring
+        run: tests/experiment-0002-scoring.sh
 
       - name: Compile full Indy Init 25-screen contract package
         shell: bash

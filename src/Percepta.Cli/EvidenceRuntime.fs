@@ -222,7 +222,7 @@ module EvidenceRuntime =
                 Some($"{input.Path} differs from source revision {sourceRevision}.")
             | Ok _ -> None)
 
-    let collectInputs sourceRoot sourceRevision contractPath target fixturePaths semanticReview baselineDirectory =
+    let collectInputs sourceRoot sourceRevision contractPath target fixturePaths semanticReview (baselineDirectory: string option) =
         let targetPath =
             match Uri.TryCreate(target, UriKind.Absolute) with
             | true, uri when uri.Scheme = Uri.UriSchemeFile -> Ok uri.LocalPath
@@ -231,12 +231,11 @@ module EvidenceRuntime =
             | _ -> Ok target
 
         let baselinePaths =
-            if Directory.Exists baselineDirectory then
-                Directory.GetFiles(baselineDirectory, "*", SearchOption.AllDirectories)
-                |> Array.sort
-                |> Array.toList
-            else
-                []
+            baselineDirectory
+            |> Option.filter Directory.Exists
+            |> Option.map (fun directory ->
+                Directory.GetFiles(directory, "*", SearchOption.AllDirectories) |> Array.sort |> Array.toList)
+            |> Option.defaultValue []
 
         match targetPath with
         | Error error -> Error error

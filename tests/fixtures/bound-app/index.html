@@ -197,6 +197,37 @@
     document.getElementById("app-root").appendChild(copy);
   }
 
+  const reason = document.querySelector('[data-percepta-unavailable-reason-for="confirm-root-cause"]');
+  if (variant.has("noconditional")) document.getElementById("contradictions").style.display = "none";
+  if (variant.has("undisplayedreason")) reason.style.display = "none";
+  if (variant.has("transparent")) document.getElementById("app-root").style.opacity = "0";
+  if (variant.has("transparentreason")) reason.style.opacity = "0";
+  // Not a defect: the reason is still transparent when the state settles, then fades in.
+  if (variant.has("fadein")) {
+    const inject = window.__perceptaSetState;
+    window.__perceptaSetState = state => inject(state).then(() => { reason.animate([{ opacity: 0 }, { opacity: 0, offset: 0.9 }, { opacity: 1 }], 600); });
+  }
+  // Not a defect either: a timer starts the fade, so no animation is running when the state settles.
+  if (variant.has("latefadein")) {
+    const inject = window.__perceptaSetState;
+    window.__perceptaSetState = state => inject(state).then(() => {
+      reason.style.opacity = "0";
+      setTimeout(() => { reason.style.transition = "opacity 0.2s"; reason.style.opacity = "1"; }, 150);
+    });
+  }
+  if (variant.has("seconddefect")) {
+    const inject = window.__perceptaSetState;
+    window.__perceptaSetState = state => inject(state).then(() => {
+      if (state.name !== "blocked-again") return;
+      const action = document.querySelector('[data-percepta-capability="confirm-root-cause"]');
+      action.disabled = false;
+      action.setAttribute("aria-disabled", "false");
+      reason.hidden = true;
+      document.querySelector('[data-percepta-blocker-link-for="confirm-root-cause"]').hidden = true;
+      document.querySelector('[data-percepta-observation="blocker-visible"]').hidden = true;
+    });
+  }
+
   // The application boots asynchronously and then declares which of its screens is rendered.
   const screens = { "#/workspace": "investigation-workspace", "#/settings": "settings" };
   setTimeout(() => {

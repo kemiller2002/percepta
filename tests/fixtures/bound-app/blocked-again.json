@@ -1,0 +1,11 @@
+{
+  "name": "blocked-again",
+  "predicates": [
+    "blocking-unknown-exists",
+    "contradictions-present",
+    "obligations-present"
+  ],
+  "capabilities": {
+    "confirm-root-cause": "illegal"
+  }
+}
