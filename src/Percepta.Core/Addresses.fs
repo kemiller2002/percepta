@@ -93,17 +93,26 @@ module Addresses =
 
         [ secret; Uri.UnescapeDataString secret ] |> List.distinct |> List.map matching |> String.concat "|" |> sprintf "(?:%s)"
 
-    /// The patterns that find an address's secrets in a text, each with what is put in their place.
+    // Placeholders stand where a secret was while a text is shortened. They read as a word, a user name and a
+    // query, so that an address around one stays whole and its other secrets are still found.
+    let private secretMark = "qzxsecretxzq"
+    let private credentialsMark = "qzxcredentialsxzq@"
+    let private queryMark = "?qzxquery=xzq"
+
+    let private withoutMarks (text: string) =
+        text.Replace(credentialsMark, "").Replace(queryMark, "").Replace(secretMark, "[left out]")
+
+    /// The patterns that find an address's secrets in a text, each with the placeholder that takes their place.
     let private knownSecrets address =
         let parts = split address
-        let apart = "(?<![a-z0-9])", "(?![a-z0-9])"
+        let apart = "(?:(?<![a-z0-9])|(?<=xzq))", "(?:(?![a-z0-9])|(?=qzx))"
 
         let alone shortest (secret: string) =
             [
                 if secret.Length >= 8 then
-                    anyFormOf secret, "[left out]"
+                    anyFormOf secret, secretMark
                 elif secret.Length >= shortest then
-                    fst apart + anyFormOf secret + snd apart, "[left out]"
+                    fst apart + anyFormOf secret + snd apart, secretMark
             ]
 
         let credentials =
@@ -114,7 +123,7 @@ module Addresses =
                 let separator = Regex.Match(text, ":|%3a", RegexOptions.IgnoreCase)
 
                 [
-                    fst apart + anyFormOf text + "(?:@|%40)", ""
+                    fst apart + anyFormOf text + "(?:@|%40)", credentialsMark
                     if separator.Success then
                         yield! alone 4 (text.Substring(separator.Index + separator.Length))
                     else
@@ -130,19 +139,21 @@ module Addresses =
                 | position -> alone 8 (pair.Substring(position + 1)))
 
         [
-            if parts.Rest.Length > 1 then anyFormOf parts.Rest, ""
+            if parts.Rest.Length > 1 then anyFormOf parts.Rest, queryMark
             yield! credentials
             yield! values
         ]
 
-    /// A text without the secrets of these addresses, wherever and however it quotes them.
-    let withoutKnownSecrets addresses (text: string) =
+    let private markKnownSecrets addresses (text: string) =
         addresses
         |> List.collect knownSecrets
         |> List.distinct
         |> List.sortByDescending (fun (pattern, _) -> pattern.Length)
         |> List.fold (fun (shown: string) (pattern, replacement: string) ->
             Regex.Replace(shown, pattern, replacement, RegexOptions.IgnoreCase)) text
+
+    /// A text without the secrets of these addresses, wherever and however it quotes them.
+    let withoutKnownSecrets addresses text = markKnownSecrets addresses text |> withoutMarks
 
     // A password can hold a quote, which otherwise ends an address in a text.
     let private credentialsInAddress = Regex(@"([a-z][a-z0-9+.\-]*://)[^\s/?#""<>]*@", options)
@@ -189,7 +200,7 @@ module Addresses =
 
     /// A message that keeps no secret of these addresses, nor of any other address. It says when it left something out.
     let hideSecretsOf addresses (message: string) =
-        let shown = message |> withoutKnownSecrets addresses |> redactAddresses
+        let shown = message |> markKnownSecrets addresses |> redactAddresses |> withoutMarks
         withNote (shown <> message) shown
 
     let hideSecrets message = hideSecretsOf [] message

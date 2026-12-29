@@ -185,6 +185,22 @@ let all =
             ]
             |> List.forall (fun (text, address) -> hides text address))
 
+        "taking out one secret does not show another in the same address", (
+            [
+                "http://user:SECRETVALUE@h/", "at http://api.invalid/login?pw=SECRETVALUE&session=OTHER now"
+                "http://user:SECRETVALUE@h/", "at http://SECRETVALUE:OTHER@api.invalid/ now"
+                "http://user:SECRETVALUE@h/", "at http://other:SECRETVALUEOTHER@api.invalid/ now"
+                "http://user:SECRETVALUE@h/", "at http://OTHER:user:SECRETVALUE@api.invalid/ now"
+                "http://h/?token=SECRETVALUE", "at http://api.invalid?token=SECRETVALUE&session=OTHER now"
+                "http://h/?token=SECRETVALUE", "at http://api.invalid/a?b=OTHER&token=SECRETVALUE now"
+            ]
+            |> List.forall (fun (address, text) -> (hideSecretsOf [ address ] text).StartsWith "at http://api.invalid now")
+            && not ((hideSecretsOf [ "http://h/?token=SECRETVALUE" ] "at '?token=SECRETVALUE-OTHER now").Contains "OTHER"))
+
+        "a placeholder never reaches the reader", (
+            withoutKnownSecrets [ "http://user:SECRETVALUE@h/?k=SECRETVALUE" ] "SECRETVALUE, user:SECRETVALUE@h and x?k=SECRETVALUE" = "[left out], h and x"
+            && (hideSecretsOf [ "http://user:SECRET!!@h/?k=OTHERVALUE" ] "no SECRET!!OTHERVALUE here").StartsWith "no [left out][left out] here")
+
         "an unknown password with a quote is found inside its address", (
             redactAddresses "at http://user:a'SECRET@h/x now" = "at http://h now")
 
