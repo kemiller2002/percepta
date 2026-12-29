@@ -134,7 +134,7 @@ percepta verify \
 | `3` | A required category is `Failed` or `Unavailable`, a loaded file is not the commit's, or the run stopped early. Not complete. |
 | `2` | Invalid input, such as a missing `--url` or an invalid contract. The run did not happen. |
 | `1` | Unknown command (usage was printed). |
-| `10` | Unexpected operational fault. The message includes a reference ID. |
+| `10` | Unexpected operational fault. The message includes a reference ID, and names the result file that holds the reason. Without a result file it states the reason. |
 
 Treat any exit code other than `0` as not complete. When a run does not happen,
 the result file says so: `outcome` is `did-not-run` and `reason` says why. An old

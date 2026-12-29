@@ -9,8 +9,13 @@ open Percepta.Core.Compilation
 open Percepta.Core.Evidence
 open Percepta.Core.EvidenceEnvelope
 open Percepta.Adapter.Playwright
+open Percepta.Cli
 open Percepta.Cli.EvidenceRuntime
 open Aegis
+
+/// An unexpected fault, told without secrets. `Result` is the file that holds the reason, when there is one.
+exception ReportedFault of reason: string * result: string option with
+    override this.Message = this.reason
 
 module Cli =
 
@@ -147,6 +152,23 @@ module Cli =
             References: string list
         }
 
+    /// A review comes from outside and can quote addresses. The summary says when something was left out.
+    let private withoutAddressSecrets review =
+        let isAddress (reference: string) = reference.Contains ':' || reference.Contains '?'
+        let shown = review.References |> List.map (fun reference -> if isAddress reference then Addresses.withoutSecrets reference else reference)
+        let summary = Addresses.hideSecrets review.Summary
+
+        {
+            Status =
+                match review.Status with
+                | Failed reason -> Failed(Addresses.hideSecrets reason)
+                | Unavailable reason -> Unavailable(Addresses.hideSecrets reason)
+                | AcceptedDeviation reason -> AcceptedDeviation(Addresses.hideSecrets reason)
+                | status -> status
+            Summary = Addresses.withNote (shown <> review.References) summary
+            References = shown
+        }
+
     let private readExternalReview path =
         try
             use document = JsonDocument.Parse(File.ReadAllText(path))
@@ -210,6 +232,7 @@ module Cli =
                 Summary = summary
                 References = references
             }
+            |> withoutAddressSecrets
         with ex ->
             {
                 Status = Unavailable($"Could not read external semantic review: {ex.Message}")
@@ -500,6 +523,7 @@ module Cli =
         (runId: string)
         (write: string -> RunResult.Superseded option -> string -> 'a -> unit)
         (nothingYet: 'a)
+        (hide: string -> string)
         (run: ((string -> unit) -> bool) -> Task<Result<int, int * string list * 'a>>)
         =
         let refuse (reason: string) =
@@ -514,13 +538,20 @@ module Cli =
             | Some path when RunResult.runIdOf path = Some runId ->
                 writeResult path
                 true
-            | Some _ ->
-                eprintfn "%s" replaced
+            | Some path ->
+                eprintfn "%s" (if (RunResult.runIdOf path).IsSome then replaced else $"The result file is missing or incomplete, so this run's outcome is not recorded: {path}. The disk may be full.")
                 false
             | None -> false
 
         let record superseded reason details =
-            writeIfOurs (fun path -> write path superseded reason details) |> ignore
+            writeIfOurs (fun path -> write path superseded reason details)
+
+        /// Records the fault, then raises it without secrets. Aegis reports this kind of exception, but
+        /// lets one that looks like a defect end the process.
+        let fail superseded (ex: exn) : int =
+            let reason = hide ex.Message
+            let isRecorded = record superseded $"An unexpected fault stopped the run: {reason}" nothingYet
+            raise (ReportedFault($"{ex.GetType().Name}: {reason}", (if isRecorded then path else None)))
 
         let start superseded =
             task {
@@ -528,11 +559,13 @@ module Cli =
                     match! run writeIfOurs with
                     | Ok exitCode -> return exitCode
                     | Error(exitCode, reasons, details) ->
+                        let reasons = List.map hide reasons
+
                         if path.IsSome then
-                            record superseded (String.concat " | " reasons) details
+                            record superseded (String.concat " | " reasons) details |> ignore
 
                         for reason in reasons do
-                            eprintfn "DID NOT RUN: %s" (LoadedFiles.redactAddresses reason)
+                            eprintfn "DID NOT RUN: %s" reason
 
                         match path with
                         | Some path -> printfn "Result: %s" path
@@ -540,13 +573,7 @@ module Cli =
 
                         return exitCode
                 with ex ->
-                    // The message can quote an address, so only its shortened form goes further.
-                    let reason = LoadedFiles.redactAddresses ex.Message
-
-                    if path.IsSome then
-                        record superseded $"An unexpected fault stopped the run: {reason}" nothingYet
-
-                    return raise (InvalidOperationException $"{ex.GetType().Name}: {reason}")
+                    return fail superseded ex
             }
 
         /// Moves the earlier result aside and puts the placeholder in its place.
@@ -603,6 +630,9 @@ module Cli =
         for path, how in List.distinct converted do
             printfn "Matches the commit after a Git conversion (%s): %s" how path
 
+        if report.Repository = RemoteAddress.Unrecognised then
+            printfn "NOTE: %s This evidence names no repository, so it will never validate. %s" RemoteAddress.Unrecognised RemoteAddress.Advice
+
         printfn "Evidence: %s" output
         printfn "Evidence digest: %s" report.EvidenceDigest
         printfn "Complete: %b" (report.Outcome = Satisfied)
@@ -612,11 +642,7 @@ module Cli =
         let output = resultPath root args (Result.toOption contractPath)
         let runId = Guid.NewGuid().ToString "D"
 
-        /// The target as typed can hold a token, also when it is not a valid address.
-        let withoutTarget (reason: string) =
-            match tryOption "--url" args with
-            | Some target when target <> "" -> reason.Replace(target, LoadedFiles.withoutSecrets target)
-            | _ -> reason
+        let hide = TypedAddress.hide root args
 
         let writeDidNotRun path superseded reason records =
             let screen = contractPath |> Result.toOption |> Option.bind (fun path -> jsonText path [ "screen" ])
@@ -641,24 +667,17 @@ module Cli =
         if output.IsSome && File.Exists(lastAttemptPath root) then
             File.Delete(lastAttemptPath root)
 
-        replacingResult output runId writeDidNotRun [] (fun writeResult ->
+        replacingResult output runId writeDidNotRun [] hide (fun writeResult ->
             task {
                 let! result =
                     match prepare () with
                     | Error reasons -> Task.FromResult(invalidInput reasons)
-                    | Ok(path, contract, target) ->
-                        task {
-                            try
-                                return! runVerification root args runId path contract target
-                            with ex ->
-                                return raise (InvalidOperationException(withoutTarget ex.Message))
-                        }
+                    | Ok(path, contract, target) -> runVerification root args runId path contract target
 
                 match result, output with
                 | Error stop, _ ->
-                    let reasons = stop.Reasons |> List.map withoutTarget
-                    noteUnattributed reasons
-                    return Error(stop.ExitCode, reasons, stop.Records)
+                    noteUnattributed (List.map hide stop.Reasons)
+                    return Error(stop.ExitCode, stop.Reasons, stop.Records)
                 | Ok _, None -> return Error(2, [ "The result has no path. Pass --out." ], [])
                 | Ok report, Some path ->
                     let isWritten = writeResult (fun path -> File.WriteAllText(path, EvidenceEnvelope.serialize report))
@@ -705,13 +724,37 @@ module Cli =
             Records: EvidenceRecord list
         }
 
-    /// The query comes from the committed bindings. Only the user name and password can be secret.
-    let private withoutCredentials (address: string) =
-        match Uri.TryCreate(address, UriKind.Absolute) with
-        | true, uri when uri.UserInfo <> "" -> address.Replace(uri.UserInfo + "@", "")
-        | _ -> address
+    /// Writes an address without its secrets, and names the parts that were left out.
+    let private writeAddress (writer: Utf8JsonWriter) folder (name: string) (address: string) =
+        // The name of a folder has no query, whatever it looks like.
+        let known = match folder with Some (path: string) when address.StartsWith(path, StringComparison.Ordinal) -> path | _ -> ""
+        let rest = address.Substring known.Length
+        writer.WriteString(name, known + (if rest = "" then "" else Addresses.withoutSecrets rest))
 
-    let private writeApplicationReport (path: string) (runId: string) (application: string) (baseUrl: string) allowNotApplicable (orphans: string list) complete (runs: ScreenRun list) =
+        match Addresses.leftOutOf rest with
+        | [] -> ()
+        | parts ->
+            writer.WriteStartArray(name + "LeftOut")
+            parts |> List.iter writer.WriteStringValue
+            writer.WriteEndArray()
+
+    type private ApplicationAddress = { Url: string; IsFolder: bool }
+
+    /// The address that `--base-url` stands for: a web address, or a folder. Anything else is a mistake.
+    let private applicationAddress (typed: string) =
+        let withSlash (address: string) =
+            if address.EndsWith("/", StringComparison.Ordinal) then address else address + "/"
+
+        let isOnDisk path = Directory.Exists path || File.Exists path
+
+        match Uri.TryCreate(typed, UriKind.Absolute) with
+        | _ when isOnDisk typed -> Ok { Url = withSlash (Uri(Path.GetFullPath typed)).AbsoluteUri; IsFolder = true }
+        | true, uri when uri.IsFile && not (isOnDisk uri.LocalPath) -> Error $"--base-url names no existing folder: '{typed}'"
+        | true, uri when uri.IsFile -> Ok { Url = withSlash uri.AbsoluteUri; IsFolder = uri.Query = "" && uri.Fragment = "" }
+        | true, uri when uri.Scheme = Uri.UriSchemeHttp || uri.Scheme = Uri.UriSchemeHttps -> Ok { Url = withSlash uri.AbsoluteUri; IsFolder = false }
+        | _ -> Error $"--base-url is neither a web address that starts with http:// or https:// nor an existing folder: '{typed}'"
+
+    let private writeApplicationReport (path: string) (runId: string) (application: string) (address: ApplicationAddress) allowNotApplicable (orphans: string list) complete (runs: ScreenRun list) =
         ensureDirectoryForFile path
         use stream = File.Create(path)
         use writer = new Utf8JsonWriter(stream, JsonWriterOptions(Indented = true))
@@ -719,7 +762,8 @@ module Cli =
         writer.WriteString("schema", "percepta.application-verification/1")
         writer.WriteString("application", application)
         writer.WriteString("runId", runId)
-        writer.WriteString("baseUrl", LoadedFiles.withoutSecrets baseUrl)
+        let folder = if address.IsFolder then Some address.Url else None
+        writeAddress writer folder "baseUrl" address.Url
         // A served application is not a revision-bound input; this report is not a v1 evidence envelope.
         writer.WriteBoolean("revisionBoundEvidence", false)
         writer.WriteBoolean("allowNotApplicable", allowNotApplicable)
@@ -748,7 +792,7 @@ module Cli =
             | Binding.Pass -> ()
 
             run.AppScreen |> Option.iter (fun value -> writer.WriteString("appScreen", value))
-            run.Url |> Option.iter (fun value -> writer.WriteString("url", withoutCredentials value))
+            run.Url |> Option.iter (writeAddress writer folder "url")
             writer.WriteStartArray("evidence")
 
             for record in run.Records do
@@ -802,18 +846,11 @@ module Cli =
             | _, _, false ->
                 return Error(2, [ $"Contracts directory not found: {contractsDirectory}" ], ())
             | Some baseUrlText, true, true ->
-                match Binding.parse (File.ReadAllText bindingsPath) with
-                | Error errors ->
+                match applicationAddress baseUrlText, Binding.parse (File.ReadAllText bindingsPath) with
+                | Error error, _ -> return Error(2, [ error ], ())
+                | _, Error errors ->
                     return Error(2, $"Screen bindings are invalid ({bindingsPath})." :: errors, ())
-                | Ok bindings ->
-                    let baseUrl =
-                        let normalized =
-                            match Uri.TryCreate(baseUrlText, UriKind.Absolute) with
-                            | true, uri -> uri.AbsoluteUri
-                            | _ -> (Path.GetFullPath(baseUrlText) |> Uri).AbsoluteUri
-
-                        if normalized.EndsWith("/", StringComparison.Ordinal) then normalized else normalized + "/"
-
+                | Ok address, Ok bindings ->
                     let bindingsDirectory = Path.GetDirectoryName(bindingsPath)
                     let contractPaths = Directory.GetFiles(contractsDirectory, "*.json") |> Array.sort |> Array.toList
                     let loaded = contractPaths |> List.map (fun path -> path, loadContract path)
@@ -837,7 +874,9 @@ module Cli =
 
                                 match resolution with
                                 | Binding.ResolvedBound bound ->
-                                    let url = Uri(Uri(baseUrl), bound.Path).AbsoluteUri
+                                    let url = Uri(Uri address.Url, bound.Path).AbsoluteUri
+                                    // The query in the bindings is committed, so it is no secret.
+                                    let urlWithoutQuery = url.Substring(0, url.IndexOfAny([| '?'; '#' |]) |> function -1 -> url.Length | index -> index)
                                     let evidenceRoot = Path.Combine(root, ".percepta", "evidence", "application", screen)
 
                                     let options: BrowserVerification.Options =
@@ -872,7 +911,7 @@ module Cli =
                                                 ReadyTimeoutMs = readyTimeout
                                             }
 
-                                        let! adapterResults = BrowserVerification.verifyBound target options contract
+                                        let! adapterResults = BrowserVerification.verifyBoundWithout [ address.Url; urlWithoutQuery ] target options contract
                                         let records = recordsFor contract path adapterResults
 
                                         return
@@ -914,7 +953,7 @@ module Cli =
 
                     let isWritten =
                         writeResult (fun output ->
-                            writeApplicationReport output runId bindings.Application baseUrl allowNotApplicable orphans complete runs)
+                            writeApplicationReport output runId bindings.Application address allowNotApplicable orphans complete runs)
 
                     for run in runs do
                         let detail =
@@ -949,7 +988,7 @@ module Cli =
                 writer.WriteStartArray "screens"
                 writer.WriteEndArray())
 
-        replacingResult (Some output) runId writeDidNotRun () (fun writeResult ->
+        replacingResult (Some output) runId writeDidNotRun () (TypedAddress.hide root args) (fun writeResult ->
             task {
                 let! result = runApplication root args runId writeResult
 
@@ -983,6 +1022,8 @@ module Cli =
             2
 
     let validateEvidenceCommand root args =
+        let hide = TypedAddress.hide root args
+
         let evidencePath =
             tryOption "--evidence" args
             |> Option.map (fun path -> if Path.IsPathRooted path then path else Path.Combine(root, path))
@@ -1000,7 +1041,9 @@ module Cli =
         | None ->
             eprintfn "validate-evidence requires --evidence <path>."
             2
-        | Some path when not (File.Exists path) ->
+        | Some missing when not (File.Exists missing) ->
+            let path = hide missing
+
             let result =
                 {
                     Status = Invalid
@@ -1013,7 +1056,7 @@ module Cli =
                         ]
                 }
 
-            writeValidationResult outputPath path [] result
+            writeValidationResult outputPath path [] hide result
             3
         | Some path when (RunResult.didNotRunReason path).IsSome ->
             let reason = RunResult.didNotRunReason path |> Option.defaultValue ""
@@ -1030,7 +1073,7 @@ module Cli =
                         ]
                 }
 
-            writeValidationResult outputPath path [] result
+            writeValidationResult outputPath path [] hide result
             3
         | Some path ->
             match EvidenceEnvelope.deserialize (File.ReadAllText(path)) with
@@ -1047,7 +1090,7 @@ module Cli =
                                 })
                     }
 
-                writeValidationResult outputPath path [] result
+                writeValidationResult outputPath path [] hide result
                 3
             | Ok report ->
                 match sourceIdentity sourceRoot with
@@ -1064,7 +1107,7 @@ module Cli =
                                 ]
                         }
 
-                    writeValidationResult outputPath path [] result
+                    writeValidationResult outputPath path [] hide result
                     4
                 | Ok(actualRoot, repository, revision) ->
                     let trustedArtifact =
@@ -1083,23 +1126,26 @@ module Cli =
                             else
                                 None)
 
+                    // An unrecognised remote is not even the same as another one, so no name may match.
+                    let notThisRepository = if report.Repository = repository then "" else repository
+
                     let baseResult =
                         EvidenceEnvelope.validate
                             {
                                 SourceRoot = actualRoot
-                                Repository = repository
+                                Repository = if RemoteAddress.isSame report.Repository repository then report.Repository else notThisRepository
                                 SourceRevision = revision
                                 TrustedArtifact = trustedArtifact
                             }
                             report
 
                     let notes =
-                        if report.LoadedFiles.IsSome then
-                            []
-                        else
-                            [
+                        [
+                            if report.LoadedFiles.IsNone then
                                 $"Evidence contract {report.SchemaVersion} does not record the files the page loaded, so they were not checked."
-                            ]
+                            if repository = RemoteAddress.Unrecognised then
+                                $"The address of this Git remote is not recognised, so no evidence validates here. {RemoteAddress.Advice}"
+                        ]
 
                     notes |> List.iter (eprintfn "Note: %s")
 
@@ -1125,7 +1171,7 @@ module Cli =
                                 Findings = baseResult.Findings @ revisionFindings
                             }
 
-                    writeValidationResult outputPath path notes result
+                    writeValidationResult outputPath path notes hide result
 
                     match result.Status with
                     | Valid -> 0
@@ -1189,7 +1235,7 @@ module Cli =
             |> Option.iter (fun reason ->
                 printfn
                     "LAST ATTEMPT DID NOT RUN, and could not be tied to a contract. The results below are older. %s"
-                    (reason.Split('\n')[0]))
+                    (Addresses.hideSecrets (reason.Split('\n')[0])))
 
         if List.isEmpty files then
             printfn "No Percepta evidence reports found."
@@ -1206,7 +1252,7 @@ module Cli =
                     match RunResult.didNotRunReason file with
                     | Some reason ->
                         let screen = jsonText file [ "screen" ] |> Option.defaultValue "(unknown screen)"
-                        printfn "%s  DID NOT RUN  complete=false  %s  %s" screen file (reason.Split('\n')[0])
+                        printfn "%s  DID NOT RUN  complete=false  %s  %s" screen file (Addresses.hideSecrets (reason.Split('\n')[0]))
                     | None ->
                         let screen = rootElement.GetProperty("screen").GetString()
 
@@ -1218,7 +1264,7 @@ module Cli =
 
                         printfn "%s  complete=%b  %s%s" screen complete file stale
                 with ex ->
-                    eprintfn "Could not read %s: %s" file ex.Message
+                    eprintfn "%s" (TypedAddress.hide root args $"Could not read {file}: {ex.Message}")
 
             0
 
@@ -1249,7 +1295,7 @@ module Cli =
             if findings |> List.exists _.Blocking then 3 else 0
         with
         | :? IOException as ex ->
-            eprintfn "spec-preflight: %s" ex.Message
+            eprintfn "spec-preflight: %s" (TypedAddress.hide root args ex.Message)
             2
         | :? System.Text.Json.JsonException as ex ->
             eprintfn "spec-preflight: malformed JSON: %s" ex.Message
@@ -1283,10 +1329,7 @@ module Cli =
         printfn "percepta %s" version
         0
 
-let private execute argv =
-    let root = Cli.findRepositoryRoot (Directory.GetCurrentDirectory())
-    let args = argv |> Array.toList
-
+let private runCommand root args =
     match args with
     | "compile" :: rest -> Cli.compileCommand root rest
     | "verify" :: rest -> Cli.verifyCommand root rest |> fun task -> task.GetAwaiter().GetResult()
@@ -1302,6 +1345,24 @@ let private execute argv =
     | _ ->
         Cli.usage ()
         1
+
+/// Tells what went wrong without the secrets that an exception can quote.
+let private explained root args command =
+    try
+        command ()
+    with
+    | ReportedFault _ -> reraise ()
+    | ex -> raise (ReportedFault($"{ex.GetType().Name}: {TypedAddress.hide root args ex.Message}", None))
+
+let private execute argv =
+    let root = Cli.findRepositoryRoot (Directory.GetCurrentDirectory())
+    let args = argv |> Array.toList
+
+    match TypedAddress.unusableOutput args with
+    | Some reason ->
+        eprintfn "%s" (TypedAddress.hide root args reason)
+        2
+    | None -> explained root args (fun () -> runCommand root args)
 
 [<EntryPoint>]
 let main argv =
@@ -1322,7 +1383,13 @@ let main argv =
     | Ok validated ->
         let scope = Aegis.scope validated "Percepta.Cli.Main" Map.empty
 
-        let classify scope ex =
+        let classify scope (ex: exn) =
+            let explanation =
+                match ex with
+                | ReportedFault(_, Some result) -> $"The reason is in {result}."
+                | ReportedFault(reason, None) -> reason
+                | _ -> "No reason is known."
+
             Aegis.faultOf
                 validated
                 scope
@@ -1332,7 +1399,7 @@ let main argv =
                 DegradedApplication
                 RequiresIntervention
                 ManualIntervention
-                "Percepta encountered an unexpected operational failure."
+                $"Percepta encountered an unexpected operational failure. {explanation}"
                 ex
 
         match Aegis.capture validated scope classify (fun () -> execute argv) with

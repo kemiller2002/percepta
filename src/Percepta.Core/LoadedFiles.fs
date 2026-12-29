@@ -2,7 +2,6 @@ namespace Percepta.Core
 
 open System
 open System.Text
-open System.Text.RegularExpressions
 
 /// The files a page loaded during a run, and whether each one is the file held by the commit.
 module LoadedFiles =
@@ -47,13 +46,6 @@ module LoadedFiles =
     let tryNamed names name =
         names |> List.tryFind (snd >> (=) name) |> Option.map fst
 
-    /// Scheme, host and port only. Paths, queries, fragments and user names can hold secrets.
-    let originOf (address: Uri) =
-        if String.IsNullOrEmpty address.Authority then
-            $"{address.Scheme}:"
-        else
-            $"{address.Scheme}://{address.Authority}"
-
     /// Text only when the bytes are valid UTF-8.
     let strictText (bytes: byte array) =
         try
@@ -72,29 +64,6 @@ module LoadedFiles =
                 decode (index + 1) (Encoding.UTF8.GetBytes(value.Substring(index, 1)) :: bytes)
 
         decode 0 []
-
-    let private querySeparator = Regex(@"[?#]|%3f|%23", RegexOptions.Compiled ||| RegexOptions.IgnoreCase)
-    let private credentials = Regex(@"([A-Za-z][A-Za-z0-9+.\-]*:/*|//).*@", RegexOptions.Compiled)
-    let private queryInText = Regex(@"([?#]|%3f|%23)[^\s""'<>|]+", RegexOptions.Compiled ||| RegexOptions.IgnoreCase)
-
-    /// An address or path as typed, without credentials and without anything after `?` or `#`.
-    let withoutSecrets (address: string) =
-        let found = querySeparator.Match address
-        let shortened = if found.Success then address.Substring(0, found.Index) else address
-        credentials.Replace(shortened, "$1")
-
-    let private addressPattern = Regex(@"[A-Za-z][A-Za-z0-9+.\-]*://[^\s""'<>]+", RegexOptions.Compiled)
-
-    /// Reduces every address in a message to its origin. A file address keeps its path.
-    let redactAddresses (message: string) =
-        let shorten (found: Match) =
-            match Uri.TryCreate(found.Value, UriKind.Absolute) with
-            | true, address when address.IsFile -> "file://" + withoutSecrets address.AbsolutePath
-            | true, address -> originOf address
-            | _ -> "[address removed]"
-
-        let shortened = addressPattern.Replace(message, shorten)
-        queryInText.Replace(shortened, "")
 
     let describeUnbound file =
         let reason =

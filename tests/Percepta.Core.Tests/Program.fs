@@ -379,16 +379,7 @@ do
             List.contains "PERCEPTA.EVIDENCE.TARGET_NOT_LOADED" (codes [ { page with Location = "other.html" } ])
             && not (List.contains "PERCEPTA.EVIDENCE.TARGET_NOT_LOADED" (codes [ page ])))
 
-    check "addresses in messages keep only their origin" (
-        redactAddresses "at https://me:pw@example.invalid:8443/path/token?key=1#x and file:///work/index.html?key=1#x" =
-            "at https://example.invalid:8443 and file:///work/index.html")
-
-    check "messages lose whatever follows ? or #, also outside a whole address" (
-        redactAddresses "missing: /work/index.html?key=1#x (Parameter 'a%3Fkey=2')" = "missing: /work/index.html (Parameter 'a')")
-
-    check "an address as typed keeps neither its credentials nor its query, valid or not" (
-        [ "https://me:p/w@example.invalid/a?key=1"; "http:/me:pw@example.invalid/a#x"; "https//me:pw@example.invalid/a%3fkey"; "dist/@scope/a.html?key=1" ]
-        |> List.map withoutSecrets = [ "https://example.invalid/a"; "http:/example.invalid/a"; "https//example.invalid/a"; "dist/@scope/a.html" ])
+    Percepta.Core.Tests.AddressTests.all |> List.iter (fun (name, passed) -> check name passed)
 
     check "a name is text only when its bytes are UTF-8" (
         (percentDecoded "/a%C3%A9.js" |> strictText) = Some "/a\u00e9.js" && (percentDecoded "/%FF.js" |> strictText).IsNone)

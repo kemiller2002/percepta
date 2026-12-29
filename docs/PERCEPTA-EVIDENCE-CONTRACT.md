@@ -43,7 +43,8 @@ A run is complete only when every loaded file has `boundToSource: true`.
 | Failed load of a file missing from the disk and the commit | Records it. The failure belongs to the commit, so it does not block. |
 | Failed load of a file that is only in the commit, or only on the disk | Records it. The run is not complete. |
 | Failed load of a remote file | Records it. The run is not complete, because another run could load it. |
-| A committed file that Chromium refuses for `file:` pages before reading it, such as an SVG sprite in `<use>` or a `<track>` | Records it as `failed` with the digest on the disk. It does not block, unless the file differs from the commit. |
+| A local file whose request Chromium gives up before it reads anything: an SVG sprite in `<use>`, a `<track>`, a file in a sandboxed, `blob:` or `data:` frame, a file that the page's own security policy forbids, or a request that the page drops at once | Records it as `failed` with the digest on the disk. It does not block, unless the file differs from the commit. |
+| A local file that Percepta did not answer for, and cannot show was unread | Records it without a digest. The run is not complete. |
 | Request still open at the end | Records it as `unfinished`. The rules above decide whether it blocks. |
 | `data:` and `blob:` URLs | Not listed. Their content comes from files that are listed. |
 | A local file outside the repository | Records its name without its directory. The run is not complete. |
@@ -54,8 +55,9 @@ A run is complete only when every loaded file has `boundToSource: true`.
 
 ### The content that ran is the content that was hashed
 
-Percepta reads a local file once, hashes those bytes, writes them to a private
-temporary folder and lets the browser open that copy. A file that is swapped on the disk before,
+Percepta reads a local file each time the page asks for it, hashes those bytes, writes
+them to a private temporary folder and lets the browser open that copy. Content that has
+been copied already is not copied again. A file that is swapped on the disk before,
 during or after the load therefore cannot run under another file's digest. Percepta
 reads the disk again at the end, so a file that changed during the run is refused.
 
@@ -99,9 +101,50 @@ in the local Git configuration, so this matters most for files with `gitConversi
 Use the same line-ending settings there, because digests are of the files as checked out.
 It ignores Git replacement objects.
 
-Results and messages never hold the path, query, fragment or user name of a remote address,
-because these can hold secrets. It never holds the query or fragment of a local
-address. Addresses in browser error messages are shortened in the same way.
+Results and messages leave out the user name, password, query and fragment of an address,
+because these can hold secrets. This also covers mistyped addresses, and addresses typed where a
+path belongs. A message that lost something ends with
+"(Parts of an address that can hold secrets were left out.)".
+
+What stays of an address depends on the place:
+
+| Place | What stays |
+| --- | --- |
+| `loadedFiles` | Scheme, host and port of a remote address. The path of a local file. |
+| Messages and reasons | Scheme, host and port of a remote address. The path of a local one. |
+| `evidenceReferences` of an external semantic review | The path too. The review file itself is not changed. |
+| `repository` | The path too, because it names the repository. |
+| `baseUrl` and `url` of [`verify-app`](SCREEN-BINDING.md#running) | The path too. |
+
+**Not recognised as secrets:**
+
+- A secret inside the path of an address, such as `https://host/reset/SECRET`. This includes a
+  password that is typed with a `/` after digits, as in `http://user:12/34@host`.
+- Text that is no address, such as `token=SECRET` in an error of the page. Only the secrets of
+  addresses on the command line are also removed from such text. Those shorter than 8 characters
+  (passwords: 4) are removed only from addresses. The queries in committed bindings are not removed.
+- Text without `//` that names another host, such as `user:SECRET@other` in an error of the page.
+- The name of a file or folder that you choose, such as `--out "a.json?token=SECRET"`.
+
+`repository` holds the Git remote only when its shape is known:
+
+- `http(s)`, `ssh` and `git` addresses, `git@host:path`, `[git@host:2222]:path` and
+  `codecommit::region://name`;
+- local paths: `/path`, `./path`, `../path`, `~/path`, a bare relative path, a drive letter,
+  `\\server\share`, `file:///path` and `file://server/share`.
+
+It never holds a password or query. The user name of an `ssh` address or of `name@host:path` stays,
+because it can decide which repository is meant and is no secret. The user name of a web address and
+the profile name of `codecommit` are left out.
+
+Any other remote is recorded as a fixed text. `verify` can still pass then, but its evidence names no
+repository and never validates. `verify` says so in a `NOTE:`. Set the remote to a usual address with
+`git remote set-url origin <address>` and run `verify` again. Keep passwords and tokens in a Git
+credential helper, not in the address. Evidence of earlier versions stays valid when its remote
+has a known shape, also when it holds a password or token.
+
+- `--out`, `--screenshots` and `--baselines` refuse an address (`scheme://`), because it would become a file name.
+- Percepta does not change earlier results. Those of earlier versions can still hold secrets.
 
 Limits:
 
@@ -110,8 +153,11 @@ Limits:
 - WebRTC is noticed by a script that Percepta puts in every frame, not by the browser.
   It covers the usual ways to make a connection. A page written to avoid it might succeed.
 - During a run the network log, with whole addresses, and the copies of the page's files
-  stand in a private temporary folder. It is deleted at the end, and on Ctrl-C and
-  `SIGTERM`. A run that is killed in another way can leave it behind.
+  stand in a private temporary folder. It is deleted at the end, on Ctrl-C and
+  `SIGTERM`, and when its terminal closes. A run that is killed in another way can leave it behind.
+- The temporary folder needs room for one copy of each file that the page loads. If it is
+  missing, full or not writable, the run stops with exit code 3 and says so. Set `TMPDIR`
+  (`TEMP` on Windows) to use another folder.
 - `file:` pages cannot load modules, workers or fetched data from other local
   files. Chromium refuses. A refused module is recorded as `failed`.
 

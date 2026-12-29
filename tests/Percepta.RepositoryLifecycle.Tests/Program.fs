@@ -173,6 +173,24 @@ withTarget (fun target ->
     | Ok _ ->
         check "upgrade refuses locally edited prior region" false)
 
+// A target can be an address with a secret by mistake. This one is synthetic.
+match Lifecycle.apply "/dev/null/user:SECRETVALUE@host?token=SECRETVALUE" [ PlannedChange.WriteFile("AGENTS.md", "") ] with
+| Error [ error ] ->
+    check
+        "a failed write names the target without repeating it"
+        (error.Contains "write failed" && error.Contains "the target folder" && not (error.Contains "SECRETVALUE"))
+| other -> check $"a failed write names the target without repeating it: {other}" false
+
+check
+    "a target that is an address is refused without repeating it"
+    ([ "http://user:SECRETVALUE@host/a"; "ssh://SECRETVALUE@host" ]
+     |> List.forall (fun target ->
+         Lifecycle.unusableTarget target |> Option.exists (fun reason -> reason.Contains "--target" && not (reason.Contains "SECRETVALUE"))))
+
+check
+    "a folder is an acceptable target"
+    ([ "."; "/work/@scope/app"; "C:/work/app"; "C#/app"; "a?b"; "x:y@z" ] |> List.forall (fun target -> (Lifecycle.unusableTarget target).IsNone))
+
 let exitCode =
     if failures = 0 then
         printfn "All Percepta repository lifecycle tests passed."

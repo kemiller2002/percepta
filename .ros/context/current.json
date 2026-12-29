@@ -4,7 +4,7 @@
   "repository": "percepta",
   "actor": "anthropic/claude-code",
   "startedAt": "2026-09-24T04:22:02.116Z",
-  "updatedAt": "2026-12-29T02:13:55Z",
+  "updatedAt": "2026-12-29T10:53:01Z",
   "baselineDirtyPaths": [],
   "workItems": [
     {
@@ -1186,6 +1186,132 @@
       },
       "completedAt": "2026-12-29T02:13:55Z",
       "conclusion": "Every loaded file is bound to the commit; no stale pass survives; 164 evidence tests pass"
+    },
+    {
+      "id": "WI-0018",
+      "type": "task",
+      "state": "complete",
+      "semanticState": "complete",
+      "evidence": [
+        {
+          "type": "implementation",
+          "path": "src/Percepta.Adapter.Playwright/LoadRecorder.fs"
+        },
+        {
+          "type": "tests",
+          "path": "tests/Percepta.Evidence.Tests/LoadedFileTests.fs"
+        }
+      ],
+      "updatedAt": "2026-12-29T07:55:41Z",
+      "telemetryExecutionIds": [
+        "EXE-20261229T075538097Z-5477c267"
+      ],
+      "latestCheckpoint": {
+        "id": "ed4166417bbbe5f965572d8c",
+        "recordedAt": "2026-12-29T07:55:40Z",
+        "executionId": "EXE-20261229T075538097Z-5477c267",
+        "repository": "percepta",
+        "branch": "claude/frame-files-and-temp-space",
+        "commit": "8b2372bb66c7e65c1a17df8dfae61c326363d0e8",
+        "remote": {
+          "name": "origin",
+          "url": "https://github.com/kemiller2002/percepta"
+        },
+        "remoteBranch": "claude/frame-files-and-temp-space",
+        "remoteCommit": "8b2372bb66c7e65c1a17df8dfae61c326363d0e8",
+        "summary": "Unread frame files recorded as failed; one private copy per content; clear temporary-folder errors; 199 checks pass",
+        "nextAction": "Complete",
+        "verification": {
+          "status": "verified",
+          "mechanism": "git-remote-observation"
+        }
+      },
+      "completedAt": "2026-12-29T07:55:41Z",
+      "conclusion": "Unread frame files recorded as failed; one private copy per content; clear temporary-folder errors; 199 checks pass"
+    },
+    {
+      "id": "WI-0019",
+      "type": "task",
+      "state": "complete",
+      "semanticState": "complete",
+      "evidence": [
+        {
+          "type": "implementation",
+          "path": "src/Percepta.Core/Addresses.fs"
+        },
+        {
+          "type": "tests",
+          "path": "tests/Percepta.Evidence.Tests/SecretTests.fs"
+        }
+      ],
+      "updatedAt": "2026-12-29T10:28:50Z",
+      "telemetryExecutionIds": [
+        "EXE-20261229T102846498Z-bc386d14"
+      ],
+      "latestCheckpoint": {
+        "id": "7d0517d7a46d7bcc160ee4f2",
+        "recordedAt": "2026-12-29T10:28:49Z",
+        "executionId": "EXE-20261229T102846498Z-bc386d14",
+        "repository": "percepta",
+        "branch": "claude/frame-files-and-temp-space",
+        "commit": "553109a083fbefd8bb1293ed7b85d52d0360eb71",
+        "remote": {
+          "name": "origin",
+          "url": "https://github.com/kemiller2002/percepta"
+        },
+        "remoteBranch": "claude/frame-files-and-temp-space",
+        "remoteCommit": "553109a083fbefd8bb1293ed7b85d52d0360eb71",
+        "summary": "Secrets in typed addresses and Git remotes are left out of evidence, reports and messages; 340 evidence checks pass",
+        "nextAction": "Complete",
+        "verification": {
+          "status": "verified",
+          "mechanism": "git-remote-observation"
+        }
+      },
+      "completedAt": "2026-12-29T10:28:50Z",
+      "conclusion": "Secrets in typed addresses and Git remotes are left out of evidence, reports and messages; 340 evidence checks pass"
+    },
+    {
+      "id": "WI-0020",
+      "type": "task",
+      "state": "complete",
+      "semanticState": "complete",
+      "evidence": [
+        {
+          "type": "implementation",
+          "path": "src/Percepta.Core/Addresses.fs"
+        },
+        {
+          "type": "tests",
+          "path": "tests/Percepta.Core.Tests/AddressTests.fs"
+        }
+      ],
+      "updatedAt": "2026-12-29T10:53:01Z",
+      "telemetryExecutionIds": [
+        "EXE-20261229T105258386Z-9e03fc2a"
+      ],
+      "latestCheckpoint": {
+        "id": "705b0b6f8e71d8995c6806a0",
+        "recordedAt": "2026-12-29T10:53:00Z",
+        "executionId": "EXE-20261229T105258386Z-9e03fc2a",
+        "repository": "percepta",
+        "branch": "claude/frame-files-and-temp-space",
+        "commit": "355a1525ae08df59fac5bac7ee282f32d4eeed6a",
+        "remote": {
+          "name": "origin",
+          "url": "https://github.com/kemiller2002/percepta"
+        },
+        "remoteBranch": "claude/frame-files-and-temp-space",
+        "remoteCommit": "355a1525ae08df59fac5bac7ee282f32d4eeed6a",
+        "summary": "Placeholders keep an address whole until it is shortened; 340 evidence checks pass",
+        "nextAction": "Complete",
+        "verification": {
+          "status": "verified",
+          "mechanism": "git-remote-observation"
+        }
+      },
+      "completedAt": "2026-12-29T10:53:01Z",
+      "conclusion": "Placeholders keep an address whole until it is shortened; 340 evidence checks pass"
     }
   ]
 }

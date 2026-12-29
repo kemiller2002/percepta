@@ -129,6 +129,33 @@ let private stopsEarly area =
         yield! signals
     ]
 
+let private unexpectedFault area =
+    let app = passedApp area "unexpected-fault"
+    let output = ".percepta/evidence/application-verification.json"
+    write app output """{"schema":"percepta.application-verification/1","complete":true}"""
+    let bound = Path.Combine(repositoryRoot, "tests", "fixtures", "bound-app")
+
+    let contracts = Path.Combine(area, "unreadable-contracts")
+    Directory.CreateDirectory contracts |> ignore
+    runShell contracts "ln -s /nowhere contract.json"
+
+    let run =
+        percepta app [
+            "verify-app"; "--base-url"; "."
+            "--bindings"; Path.Combine(bound, "bindings.json")
+            "--contracts"; contracts
+        ]
+
+    [
+        check
+            "an unexpected fault exits 10 without a stack trace and leaves no old pass"
+            (run.Exit = 10
+             && not (run.Output.Contains "Unhandled")
+             && (read app output).Contains "unexpected fault"
+             && (read app output).Contains "did-not-run")
+            $"exit {run.Exit}: {run.Output}"
+    ]
+
 let private olderCommit area =
     let app = passedApp area "older-commit"
     write app "notes.txt" "later work"
@@ -155,4 +182,4 @@ let private application area =
     ]
 
 let all area =
-    [ browserMissing; cannotStart; stopsEarly; olderCommit; application ] |> List.collect (fun group -> group area)
+    [ browserMissing; cannotStart; stopsEarly; unexpectedFault; olderCommit; application ] |> List.collect (fun group -> group area)

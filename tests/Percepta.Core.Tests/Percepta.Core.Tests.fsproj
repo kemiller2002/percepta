@@ -16,6 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../src/Percepta.Cli/RemoteAddress.fs" />
+    <Compile Include="AddressTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 </Project>

@@ -12,7 +12,7 @@ let main arguments =
 
     let groups =
         [ "loaded-files", LoadedFileTests.all; "stale-results", StaleResultTests.all; "foreign-code", ForeignCodeTests.all
-          "checkouts", CheckoutTests.all; "attempts", AttemptTests.all; "exit-codes", ExitCodeTests.all ]
+          "checkouts", CheckoutTests.all; "attempts", AttemptTests.all; "temporary-folder", TemporaryFolderTests.all; "secrets", SecretTests.all; "remotes", RemoteTests.all; "exit-codes", ExitCodeTests.all ]
         |> List.filter (fun (name, _) -> arguments.Length = 0 || Array.contains name arguments)
 
     try

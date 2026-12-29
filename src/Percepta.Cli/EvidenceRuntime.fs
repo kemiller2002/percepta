@@ -14,30 +14,13 @@ module EvidenceRuntime =
 
     let private normalizeSlashes (value: string) = value.Replace('\\', '/')
 
-    let private normalizeRepository (value: string) =
-        let trimmed = value.Trim().TrimEnd('/')
-        let withoutGit =
-            if trimmed.EndsWith(".git", StringComparison.OrdinalIgnoreCase) then
-                trimmed.Substring(0, trimmed.Length - 4)
-            else
-                trimmed
-
-        if withoutGit.StartsWith("git@github.com:", StringComparison.OrdinalIgnoreCase) then
-            withoutGit.Substring("git@github.com:".Length)
-        elif withoutGit.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) then
-            withoutGit.Substring("https://github.com/".Length)
-        elif withoutGit.StartsWith("http://github.com/", StringComparison.OrdinalIgnoreCase) then
-            withoutGit.Substring("http://github.com/".Length)
-        else
-            withoutGit
-
     let sourceIdentity root =
         match GitSource.topLevel root with
         | Error error -> Error($"Cannot establish the source repository: {error}")
         | Ok gitRoot ->
             match GitSource.run gitRoot [ "rev-parse"; "HEAD" ], GitSource.run gitRoot [ "config"; "--get"; "remote.origin.url" ] with
             | Ok revision, Ok repository when not (String.IsNullOrWhiteSpace repository) ->
-                Ok(gitRoot, normalizeRepository repository, revision)
+                Ok(gitRoot, RemoteAddress.repositoryOf repository |> Option.defaultValue RemoteAddress.Unrecognised, revision)
             | Error error, _ -> Error($"Cannot establish the source revision: {error}")
             | _, Error error -> Error($"Cannot establish the source repository identity: {error}")
             | _ -> Error "Cannot establish the source repository identity."
@@ -152,8 +135,7 @@ module EvidenceRuntime =
 
     let private input role sourceRoot path =
         if not (File.Exists path) then
-            let shown = if role = "target" then withoutSecrets path else path
-            Error($"Required experiment input is unavailable: {shown}")
+            Error($"Required experiment input is unavailable: {path}")
         else
             relativePath sourceRoot path
             |> Result.map (fun relative ->
@@ -275,7 +257,7 @@ module EvidenceRuntime =
             match Uri.TryCreate(target, UriKind.Absolute) with
             | true, uri when uri.Scheme = Uri.UriSchemeFile -> Ok uri.LocalPath
             | true, uri when uri.Scheme = Uri.UriSchemeHttp || uri.Scheme = Uri.UriSchemeHttps ->
-                Error "The evidence contract requires a local target file whose actual content can be hashed."
+                Error $"The evidence contract requires a local target file whose actual content can be hashed, not '{target}'."
             | _ -> Ok target
 
         let baselinePaths =
@@ -439,7 +421,8 @@ module EvidenceRuntime =
         | Invalid -> "INVALID"
         | Unverifiable -> "UNVERIFIABLE"
 
-    let writeValidationResult (path: string option) (evidencePath: string) (notes: string list) (result: ValidationResult) =
+    /// Messages can quote the evidence, which other versions wrote.
+    let writeValidationResult (path: string option) (evidencePath: string) (notes: string list) (hide: string -> string) (result: ValidationResult) =
         let write (stream: Stream) =
             use writer = new Utf8JsonWriter(stream, JsonWriterOptions(Indented = true))
             writer.WriteStartObject()
@@ -452,7 +435,7 @@ module EvidenceRuntime =
             for finding in result.Findings do
                 writer.WriteStartObject()
                 writer.WriteString("code", finding.Code)
-                writer.WriteString("message", finding.Message)
+                writer.WriteString("message", hide finding.Message)
                 writer.WriteEndObject()
 
             writer.WriteEndArray()

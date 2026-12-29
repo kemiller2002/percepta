@@ -130,8 +130,14 @@ Exit codes: `0` complete, `3` incomplete, `2` invalid input.
 
 The command renames an earlier report before it starts. If the run cannot start or
 finish, the new report has `outcome: "did-not-run"`, `complete: false` and a
-`reason`. An old pass is never left in place. The report holds no user name, password
-or query from `--base-url`.
+`reason`. An old pass is never left in place.
+
+`--base-url` is an `http://`, `https://` or `file://` address, or an existing folder. Anything else
+is invalid input.
+
+`baseUrl` and each `url` keep their path. They hold no user name, password, query or fragment, also
+when the bindings give them. A secret inside a path is not recognised, so do not put one there. `baseUrlLeftOut` and `urlLeftOut` list the parts that were left out, and are absent when there
+are none. Use `contract` and `appScreen` to tell screens with the same `url` apart.
 
 The report schema is `percepta.application-verification/1`. A served application is not a
 revision-bound input, so the report sets `revisionBoundEvidence: false`; it does not list

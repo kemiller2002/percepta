@@ -74,8 +74,11 @@ let private git directory arguments =
         failwith $"git failed: {result.Output}"
 
 /// Runs a shell command in a synthetic repository, for what .NET cannot express.
+let runResult directory command =
+    run directory "bash" [ "-c"; command ] []
+
 let runShell directory command =
-    let result = run directory "bash" [ "-c"; command ] []
+    let result = runResult directory command
 
     if result.Exit <> 0 then
         failwith $"'{command}' failed: {result.Output}"
