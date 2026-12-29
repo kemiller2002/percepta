@@ -133,6 +133,104 @@ let private refusedByBrowser area =
             check $"NEGATIVE CONTROL: a changed {name} stops the run being complete" (changed.Exit = 3) changed.Output
         ])
 
+/// Chromium refuses local files in these frames too. The frame says whether any of its files was used.
+let private refusedInFrames area =
+    let content = """<link rel="stylesheet" href="BASEframe.css"><script src="BASEframe.js"></script><img alt="" src="BASEframe.svg"><p id="p">Text</p><script>
+      setTimeout(() => parent.postMessage(typeof window.framed + getComputedStyle(p).color + document.images[0].naturalWidth, '*'), 400);</script>"""
+
+    let escaped = content.Replace("BASE", "").Replace("&", "&amp;").Replace("\"", "&quot;")
+    let inScript = System.Text.Json.JsonSerializer.Serialize content
+
+    let made address sandbox =
+        $"""<script>addEventListener('DOMContentLoaded', () => {{
+          const html = {inScript}.replaceAll('BASE', location.href.replace(/[^/]*$/, ''));
+          const made = document.createElement('iframe'); made.title = 'frame'; {sandbox} made.src = {address}; document.body.append(made); }});</script>"""
+
+    let blob = "URL.createObjectURL(new Blob([html], { type: 'text/html' }))"
+
+    // Holds the first state until the frame has answered, and fails the page when the frame used a file.
+    let judge =
+        """<script>const answer = new Promise(done => addEventListener('message', event => done(event.data)));
+          const set = window.__perceptaSetState;
+          window.__perceptaSetState = async state => {
+            if (await answer !== 'undefinedrgb(0, 0, 0)0') document.querySelector('[data-percepta-region="evidence"]').remove();
+            return set(state); };</script>"""
+
+    let files = [ "frame.js", "window.framed = 1;"; "frame.css", "p { color: red; }"; "frame.svg", "<svg xmlns='http://www.w3.org/2000/svg' width='7' height='7'/>" ]
+
+    [
+        "sandboxed srcdoc", $"<iframe title=\"frame\" sandbox=\"allow-scripts\" srcdoc=\"{escaped}\"></iframe>"
+        "blob:", made blob ""
+        "sandboxed blob:", made blob "made.sandbox = 'allow-scripts';"
+        "data:", made "'data:text/html,' + encodeURIComponent(html)" ""
+        "sandboxed file", """<iframe title="frame" sandbox="allow-scripts" src="inner.html"></iframe>"""
+    ]
+    |> List.indexed
+    |> List.collect (fun (index, (name, frame)) ->
+        let app =
+            create area $"refused-in-frame-{index}" [
+                "index.html", withBody (judge + frame)
+                "inner.html", "<!doctype html>" + content.Replace("BASE", "")
+                yield! files
+            ]
+
+        let run = verify app
+        let validation = validate app
+
+        let isRecorded (file, _) =
+            loadedAt file app
+            |> List.exists (fun load -> text "outcome" load = "failed" && text "boundToSource" load = "true" && text "digest" load = sha256Of app file)
+
+        let recorded = files |> List.forall isRecorded
+        write app "frame.js" "window.framed = 2;"
+        let changed = verify app
+
+        [
+            check $"files that Chromium refuses in a {name} frame are recorded and do not block" (run.Exit = 0 && recorded) (run.Output + read app defaultResult)
+            check $"evidence with a {name} frame is VALID" (validation.Exit = 0) validation.Output
+            check
+                $"NEGATIVE CONTROL: a changed file in a {name} frame is refused with the true cause"
+                (changed.Exit = 3 && changed.Output.Contains "frame.js (script, failed) differs from the commit")
+                changed.Output
+        ])
+
+let private refusedByPolicy area =
+    let app =
+        create area "refused-by-policy" [
+            "index.html", withHead """<meta http-equiv="Content-Security-Policy" content="img-src 'none'">""" |> insertBefore "</main>" """<img alt="" src="picture.svg">"""
+            "picture.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>"
+        ]
+
+    let run = verify app
+    write app "picture.svg" "<svg xmlns='http://www.w3.org/2000/svg' width='1'/>"
+    let changed = verify app
+
+    [
+        check "a file that the page's own security policy refuses does not block" (run.Exit = 0) run.Output
+        check "NEGATIVE CONTROL: a changed file behind such a policy is refused" (changed.Exit = 3) changed.Output
+    ]
+
+/// The browser gives this request up before it reads anything, as it can when a sound is sought.
+let private givenUp area =
+    let app =
+        create area "given-up" [
+            "index.html", withBody """<script>const gone = document.createElement('iframe'); gone.title = 'gone'; gone.src = 'gone.html'; document.body.append(gone); gone.remove();</script>"""
+            "gone.html", "<!doctype html>"
+        ]
+
+    let run = verify app
+    let loads = loadedAt "gone.html" app
+    write app "gone.html" "<!doctype html><p>changed"
+    let changed = verify app
+
+    [
+        check
+            "a request that the browser gave up unread is recorded and does not block"
+            (run.Exit = 0 && loads |> List.exists (fun load -> text "outcome" load = "failed" && text "digest" load <> ""))
+            run.Output
+        check "NEGATIVE CONTROL: a changed file whose request was given up is refused" (changed.Exit = 3 && changed.Output.Contains "gone.html") changed.Output
+    ]
+
 /// The page passes only when it sees what a page opened from the disk sees.
 let private sameAsFromDisk area =
     let app =
@@ -262,4 +360,4 @@ let private tampering area =
     ]
 
 let all area =
-    [ everyKind; changedScript; changedDuringRun; refusedByBrowser; sameAsFromDisk; largeFile; uncommittedState; remoteFiles; tampering ] |> List.collect (fun group -> group area)
+    [ everyKind; changedScript; changedDuringRun; refusedByBrowser; refusedInFrames; refusedByPolicy; givenUp; sameAsFromDisk; largeFile; uncommittedState; remoteFiles; tampering ] |> List.collect (fun group -> group area)

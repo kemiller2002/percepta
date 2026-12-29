@@ -546,7 +546,8 @@ module Cli =
                     if path.IsSome then
                         record superseded $"An unexpected fault stopped the run: {reason}" nothingYet
 
-                    return raise (InvalidOperationException $"{ex.GetType().Name}: {reason}")
+                    // A plain exception: Aegis reports it, but lets one that looks like a defect end the process.
+                    return raise (exn $"{ex.GetType().Name}: {reason}")
             }
 
         /// Moves the earlier result aside and puts the placeholder in its place.
@@ -651,7 +652,7 @@ module Cli =
                             try
                                 return! runVerification root args runId path contract target
                             with ex ->
-                                return raise (InvalidOperationException(withoutTarget ex.Message))
+                                return raise (exn (withoutTarget ex.Message))
                         }
 
                 match result, output with

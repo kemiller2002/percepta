@@ -2,7 +2,6 @@ namespace Percepta.Adapter.Playwright
 
 open System
 open System.IO
-open System.Runtime.InteropServices
 open System.Security.Cryptography
 open System.Text.Json
 open System.Threading.Tasks
@@ -716,6 +715,17 @@ module BrowserVerification =
             return [ structural; stateProjection; interaction; accessibility; responsive; visual ]
         }
 
+    let private stoppedEarly (message: string) =
+        let reason = LoadedFiles.redactAddresses message
+
+        {
+            Evidence =
+                adapterKinds
+                |> List.map (fun kind -> evidence kind (Unavailable reason) "Browser verification could not run." [])
+            LoadedFiles = []
+            StoppedEarly = Some reason
+        }
+
     let private withBrowser (recorder: LoadRecorder.Recorder) (url: string) (body: IPage -> Task<AdapterEvidence list>) =
         task {
             try
@@ -736,6 +746,7 @@ module BrowserVerification =
                 let! results = body page
                 let! files = loadedFiles ()
                 do! browser.CloseAsync()
+                recorder.CheckOwnFiles()
 
                 return
                     {
@@ -744,51 +755,32 @@ module BrowserVerification =
                         StoppedEarly = None
                     }
             with ex ->
-                let reason = LoadedFiles.redactAddresses ex.Message
+                // A missing or full temporary folder breaks the browser in many ways. Name the cause, not the symptom.
+                let cause =
+                    try
+                        recorder.CheckOwnFiles()
+                        ex
+                    with own ->
+                        own
 
-                return
-                    {
-                        Evidence =
-                            adapterKinds
-                            |> List.map (fun kind ->
-                                evidence kind (Unavailable reason) "Browser verification could not run." [])
-                        LoadedFiles = []
-                        StoppedEarly = Some reason
-                    }
+                return stoppedEarly cause.Message
         }
-
-    /// The browser can still add a file, so an attempt that fails is repeated.
-    let rec private removeFolder attempts path =
-        try
-            if Directory.Exists path then
-                Directory.Delete(path, true)
-        with
-        | :? IOException
-        | :? UnauthorizedAccessException ->
-            if attempts > 1 then
-                Threading.Thread.Sleep 50
-                removeFolder (attempts - 1) path
 
     /// Verifies a page and records every file it loaded.
     let verifyRecorded options contract =
         let fixtures = options.StateFixturePaths |> List.map loadFixture
 
         task {
-            // Holds whole addresses and copies of files, so it goes away with the run, also when the run is stopped.
-            let folder = Directory.CreateTempSubdirectory "percepta-run-"
-
-            let stopSignals =
-                [ PosixSignal.SIGINT; PosixSignal.SIGTERM ]
-                |> List.map (fun signal ->
-                    PosixSignalRegistration.Create(signal, (fun _ -> removeFolder 5 folder.FullName)))
-
             try
+                let folder, cleaning = PrivateFolder.start ()
+                use _ = cleaning
+                PrivateFolder.check folder
+
                 return!
-                    withBrowser (LoadRecorder.recorder folder.FullName) (normalizeUrl options.Url) (fun page ->
+                    withBrowser (LoadRecorder.recorder folder) (normalizeUrl options.Url) (fun page ->
                         runChecks page options contract fixtures)
-            finally
-                stopSignals |> List.iter _.Dispose()
-                removeFolder 5 folder.FullName
+            with PrivateFolder.Unusable reason ->
+                return stoppedEarly reason
         }
 
     let verify options contract =

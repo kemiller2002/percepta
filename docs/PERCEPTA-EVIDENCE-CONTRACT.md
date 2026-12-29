@@ -43,7 +43,8 @@ A run is complete only when every loaded file has `boundToSource: true`.
 | Failed load of a file missing from the disk and the commit | Records it. The failure belongs to the commit, so it does not block. |
 | Failed load of a file that is only in the commit, or only on the disk | Records it. The run is not complete. |
 | Failed load of a remote file | Records it. The run is not complete, because another run could load it. |
-| A committed file that Chromium refuses for `file:` pages before reading it, such as an SVG sprite in `<use>` or a `<track>` | Records it as `failed` with the digest on the disk. It does not block, unless the file differs from the commit. |
+| A local file whose request Chromium gives up before it reads anything: an SVG sprite in `<use>`, a `<track>`, a file in a sandboxed, `blob:` or `data:` frame, a file that the page's own security policy forbids, or a request that the page drops at once | Records it as `failed` with the digest on the disk. It does not block, unless the file differs from the commit. |
+| A local file that Percepta did not answer for, and cannot show was unread | Records it without a digest. The run is not complete. |
 | Request still open at the end | Records it as `unfinished`. The rules above decide whether it blocks. |
 | `data:` and `blob:` URLs | Not listed. Their content comes from files that are listed. |
 | A local file outside the repository | Records its name without its directory. The run is not complete. |
@@ -54,8 +55,9 @@ A run is complete only when every loaded file has `boundToSource: true`.
 
 ### The content that ran is the content that was hashed
 
-Percepta reads a local file once, hashes those bytes, writes them to a private
-temporary folder and lets the browser open that copy. A file that is swapped on the disk before,
+Percepta reads a local file each time the page asks for it, hashes those bytes, writes
+them to a private temporary folder and lets the browser open that copy. Content that has
+been copied already is not copied again. A file that is swapped on the disk before,
 during or after the load therefore cannot run under another file's digest. Percepta
 reads the disk again at the end, so a file that changed during the run is refused.
 
@@ -110,8 +112,11 @@ Limits:
 - WebRTC is noticed by a script that Percepta puts in every frame, not by the browser.
   It covers the usual ways to make a connection. A page written to avoid it might succeed.
 - During a run the network log, with whole addresses, and the copies of the page's files
-  stand in a private temporary folder. It is deleted at the end, and on Ctrl-C and
-  `SIGTERM`. A run that is killed in another way can leave it behind.
+  stand in a private temporary folder. It is deleted at the end, on Ctrl-C and
+  `SIGTERM`, and when its terminal closes. A run that is killed in another way can leave it behind.
+- The temporary folder needs room for one copy of each file that the page loads. If it is
+  missing, full or not writable, the run stops with exit code 3 and says so. Set `TMPDIR`
+  (`TEMP` on Windows) to use another folder.
 - `file:` pages cannot load modules, workers or fetched data from other local
   files. Chromium refuses. A refused module is recorded as `failed`.
 
