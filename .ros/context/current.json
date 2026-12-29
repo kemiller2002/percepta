@@ -4,7 +4,7 @@
   "repository": "percepta",
   "actor": "anthropic/claude-code",
   "startedAt": "2026-09-24T04:22:02.116Z",
-  "updatedAt": "2026-12-29T02:13:50Z",
+  "updatedAt": "2026-12-29T02:13:55Z",
   "baselineDirtyPaths": [],
   "workItems": [
     {
@@ -1148,13 +1148,44 @@
     {
       "id": "WI-0017",
       "type": "task",
-      "state": "active",
-      "semanticState": "active",
-      "evidence": [],
-      "updatedAt": "2026-12-29T02:13:50Z",
+      "state": "complete",
+      "semanticState": "complete",
+      "evidence": [
+        {
+          "type": "implementation",
+          "path": "src/Percepta.Adapter.Playwright/LoadRecorder.fs"
+        },
+        {
+          "type": "tests",
+          "path": "tests/Percepta.Evidence.Tests/ForeignCodeTests.fs"
+        }
+      ],
+      "updatedAt": "2026-12-29T02:13:55Z",
       "telemetryExecutionIds": [
         "EXE-20261229T021350509Z-a7859d07"
-      ]
+      ],
+      "latestCheckpoint": {
+        "id": "e8a5a1c5ec2512ec6cf310f7",
+        "recordedAt": "2026-12-29T02:13:53Z",
+        "executionId": "EXE-20261229T021350509Z-a7859d07",
+        "repository": "percepta",
+        "branch": "claude/record-every-loaded-file",
+        "commit": "4b9bacbf8f0dc452bb1efcd681149f63c009fbf6",
+        "remote": {
+          "name": "origin",
+          "url": "https://github.com/kemiller2002/percepta"
+        },
+        "remoteBranch": "claude/record-every-loaded-file",
+        "remoteCommit": "4b9bacbf8f0dc452bb1efcd681149f63c009fbf6",
+        "summary": "Every loaded file is bound to the commit; no stale pass survives; 164 evidence tests pass",
+        "nextAction": "Complete",
+        "verification": {
+          "status": "verified",
+          "mechanism": "git-remote-observation"
+        }
+      },
+      "completedAt": "2026-12-29T02:13:55Z",
+      "conclusion": "Every loaded file is bound to the commit; no stale pass survives; 164 evidence tests pass"
     }
   ]
 }
