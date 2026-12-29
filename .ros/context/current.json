@@ -4,7 +4,7 @@
   "repository": "percepta",
   "actor": "anthropic/claude-code",
   "startedAt": "2026-09-24T04:22:02.116Z",
-  "updatedAt": "2026-12-29T10:52:57Z",
+  "updatedAt": "2026-12-29T10:53:01Z",
   "baselineDirtyPaths": [],
   "workItems": [
     {
@@ -1274,13 +1274,44 @@
     {
       "id": "WI-0020",
       "type": "task",
-      "state": "active",
-      "semanticState": "active",
-      "evidence": [],
-      "updatedAt": "2026-12-29T10:52:57Z",
+      "state": "complete",
+      "semanticState": "complete",
+      "evidence": [
+        {
+          "type": "implementation",
+          "path": "src/Percepta.Core/Addresses.fs"
+        },
+        {
+          "type": "tests",
+          "path": "tests/Percepta.Core.Tests/AddressTests.fs"
+        }
+      ],
+      "updatedAt": "2026-12-29T10:53:01Z",
       "telemetryExecutionIds": [
         "EXE-20261229T105258386Z-9e03fc2a"
-      ]
+      ],
+      "latestCheckpoint": {
+        "id": "705b0b6f8e71d8995c6806a0",
+        "recordedAt": "2026-12-29T10:53:00Z",
+        "executionId": "EXE-20261229T105258386Z-9e03fc2a",
+        "repository": "percepta",
+        "branch": "claude/frame-files-and-temp-space",
+        "commit": "355a1525ae08df59fac5bac7ee282f32d4eeed6a",
+        "remote": {
+          "name": "origin",
+          "url": "https://github.com/kemiller2002/percepta"
+        },
+        "remoteBranch": "claude/frame-files-and-temp-space",
+        "remoteCommit": "355a1525ae08df59fac5bac7ee282f32d4eeed6a",
+        "summary": "Placeholders keep an address whole until it is shortened; 340 evidence checks pass",
+        "nextAction": "Complete",
+        "verification": {
+          "status": "verified",
+          "mechanism": "git-remote-observation"
+        }
+      },
+      "completedAt": "2026-12-29T10:53:01Z",
+      "conclusion": "Placeholders keep an address whole until it is shortened; 340 evidence checks pass"
     }
   ]
 }
