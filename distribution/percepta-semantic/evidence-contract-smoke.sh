@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Focused released-artifact regression matrix for evidence contract v1.0.0.
+# Focused released-artifact regression matrix for evidence contract v1.1.0.
 set -euo pipefail
 
 if [ "$#" -ne 6 ]; then
@@ -100,6 +100,12 @@ elif name == "N12":
     value = {"outcome": "satisfied", "claim": "the agent says this passed"}
 elif name == "N14":
     value["evidenceDigest"] = zeros
+elif name == "N15":
+    del value["loadedFiles"]
+elif name == "N16":
+    value["loadedFiles"][0]["digest"] = zeros
+elif name == "N17":
+    value["schemaVersion"] = "1.0.0"
 else:
     raise SystemExit(f"unknown mutation {name}")
 with open(output, "w", encoding="utf-8") as handle:
@@ -120,7 +126,7 @@ with open(sys.argv[2], encoding="utf-8") as handle:
     second = json.load(handle)
 stable = [
     "schemaVersion", "experimentId", "repository", "sourceRevision",
-    "inputDigest", "configurationDigest", "artifact", "dependencies",
+    "inputDigest", "loadedFiles", "configurationDigest", "artifact", "dependencies",
     "outcome", "evaluationResults", "evidenceReferences", "evidenceDigest",
 ]
 if any(first[key] != second[key] for key in stable):
@@ -134,7 +140,7 @@ else
   record P3 "equivalent" "different" FAIL "$repeated"
 fi
 
-for name in N1 N2 N3 N4 N5 N6 N7 N8 N9 N11 N12 N14; do
+for name in N1 N2 N3 N4 N5 N6 N7 N8 N9 N11 N12 N14 N15 N16 N17; do
   candidate="$(mutate "$name")"
   run_case "$name" 3 INVALID "$candidate"
 done

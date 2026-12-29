@@ -177,11 +177,11 @@ For an application-specific verification:
 ```bash
 npm run percepta -- verify \
   --contract .percepta/contracts/my-screen.json \
-  --url http://localhost:4173/my-screen \
+  --url dist/my-screen.html \
   --fixture tests/percepta/my-screen-blocked.json
 ```
 
-Required evidence fails closed. A required `Unavailable` result is not a pass and produces a non-zero exit code.
+Required evidence fails closed. A required `Unavailable` result is not a pass and produces a non-zero exit code. Neither is a page that loads a file the commit does not hold, or a run that did not happen.
 
 The first browser adapter uses Microsoft Playwright. Playwright remains outside `Percepta.Core`.
 

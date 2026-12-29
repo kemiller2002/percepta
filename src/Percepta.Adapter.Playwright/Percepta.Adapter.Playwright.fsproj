@@ -16,6 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="NetworkLog.fs" />
+    <Compile Include="LoadRecorder.fs" />
     <Compile Include="BrowserVerification.fs" />
   </ItemGroup>
 </Project>

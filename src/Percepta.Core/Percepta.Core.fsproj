@@ -17,7 +17,9 @@
     <Compile Include="ContractSerialization.fs" />
     <Compile Include="Evidence.fs" />
     <Compile Include="Binding.fs" />
+    <Compile Include="LoadedFiles.fs" />
     <Compile Include="EvidenceEnvelope.fs" />
+    <Compile Include="RunResult.fs" />
     <Compile Include="Specification.fs" />
   </ItemGroup>
 </Project>

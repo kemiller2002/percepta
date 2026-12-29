@@ -164,7 +164,7 @@ jobs:
             echo
             echo "## Tested"
             echo
-            echo "- linux-x64: in an \`ubuntu:24.04\` container with no .NET, CI checked browser setup, two reproducible canonical executions, the evidence-contract P1-P3/N1-N14 matrix, required-evidence failure, every machine-addressable adversarial mutant, and JSON Schema conformance."
+            echo "- linux-x64: in an \`ubuntu:24.04\` container with no .NET, CI checked browser setup, two reproducible canonical executions, the evidence-contract P1-P3/N1-N17 matrix, required-evidence failure, every machine-addressable adversarial mutant, and JSON Schema conformance."
             echo "- linux-arm64, osx-x64, osx-arm64, win-x64: CI checked only that \`percepta version\` starts on a native runner. Browser verification on these platforms was not tested."
             echo
             echo "## Notes"

@@ -4,6 +4,7 @@ open System.Text
 open System.Text.Json
 open Percepta.Core
 open Percepta.Adapter.Playwright
+open Percepta.Adversarial.Tests
 
 type MutationClass =
     | MachineAddressable
@@ -268,7 +269,7 @@ let findRepositoryRoot startDirectory =
 
     loop (DirectoryInfo(Path.GetFullPath(startDirectory)))
 
-let writeResults (path: string) (canonicalComplete: bool) (results: ExperimentResult list) (detectionRate: float) (h1Supported: bool) (h2Supported: bool) =
+let writeResults (path: string) (canonicalComplete: bool) (results: ExperimentResult list) (detectionRate: float option) (h1Supported: bool option) (h2Supported: bool option) =
     Directory.CreateDirectory(Path.GetDirectoryName(path)) |> ignore
 
     use stream = File.Create(path)
@@ -279,9 +280,17 @@ let writeResults (path: string) (canonicalComplete: bool) (results: ExperimentRe
     writer.WriteString("experiment", "EX-PERCEPTA-2026-0001")
     writer.WriteString("generatedAtUtc", DateTimeOffset.UtcNow.ToString("O"))
     writer.WriteBoolean("canonicalControlComplete", canonicalComplete)
-    writer.WriteNumber("machineAddressableDetectionRate", detectionRate)
-    writer.WriteBoolean("hypothesis1Supported", h1Supported)
-    writer.WriteBoolean("hypothesis2Supported", h2Supported)
+
+    // Null when nothing was measured, because the control did not pass.
+    match detectionRate with
+    | Some rate -> writer.WriteNumber("machineAddressableDetectionRate", rate)
+    | None -> writer.WriteNull "machineAddressableDetectionRate"
+
+    for name, supported in [ "hypothesis1Supported", h1Supported; "hypothesis2Supported", h2Supported ] do
+        match supported with
+        | Some value -> writer.WriteBoolean(name, value)
+        | None -> writer.WriteNull name
+
     writer.WritePropertyName("results")
     writer.WriteStartArray()
 
@@ -304,6 +313,13 @@ let writeResults (path: string) (canonicalComplete: bool) (results: ExperimentRe
     writer.WriteEndArray()
     writer.WriteEndObject()
     writer.Flush()
+
+/// Stands in for the results until the experiment finishes, and stays when it cannot.
+let writeDidNotRun path superseded reason =
+    RunResult.writeDidNotRun path superseded reason (fun writer ->
+        writer.WriteNumber("schemaVersion", 1)
+        writer.WriteString("experiment", "EX-PERCEPTA-2026-0001")
+        writer.WriteString("generatedAtUtc", DateTimeOffset.UtcNow.ToString("O")))
 
 let verifyRequiredCompletion (contract: ScreenContract) (adapterEvidence: BrowserVerification.AdapterEvidence list) =
     contract.EvidenceRequirements
@@ -338,125 +354,139 @@ let runVerification (root: string) (contract: ScreenContract) (htmlPath: string)
         return evidence
     }
 
+let runExperiment (root: string) (outputPath: string) =
+    let contractPath = Path.Combine(root, ".percepta", "contracts", "indy-init-investigation-workspace.json")
+    let canonicalPath = Path.Combine(root, "tests", "fixtures", "indy-init", "index.html")
+    let canonicalHtml = File.ReadAllText(canonicalPath)
+
+    let contract =
+        match ContractSerialization.deserialize (File.ReadAllText(contractPath)) with
+        | Ok value -> value
+        | Error errors ->
+            let errorText = String.concat " | " errors
+            failwith $"Could not load contract: {errorText}"
+
+    let canonicalEvidence =
+        runVerification root contract canonicalPath "control"
+        |> fun task -> task.GetAwaiter().GetResult()
+
+    let canonicalComplete = verifyRequiredCompletion contract canonicalEvidence
+
+    printfn "Canonical control complete: %b" canonicalComplete
+
+    if not canonicalComplete then
+        writeResults outputPath canonicalComplete [] None None None
+        eprintfn "The canonical positive control failed. No fault was measured. Results: %s" outputPath
+        Gate.exitCode canonicalComplete []
+    else
+        let tempRoot = Path.Combine(root, "artifacts", "percepta", "adversarial", "mutants")
+        Directory.CreateDirectory(tempRoot) |> ignore
+
+        let results =
+            mutations
+            |> List.map (fun mutation ->
+                let mutantPath = Path.Combine(tempRoot, mutation.Name + ".html")
+                let mutated = mutation.Transform canonicalHtml
+                File.WriteAllText(mutantPath, mutated, Encoding.UTF8)
+
+                let evidence =
+                    runVerification root contract mutantPath mutation.Name
+                    |> fun task -> task.GetAwaiter().GetResult()
+
+                let complete = verifyRequiredCompletion contract evidence
+
+                let expectedEvidence =
+                    mutation.ExpectedKind
+                    |> Option.bind (fun kind -> evidence |> List.tryFind (fun item -> item.Kind = kind))
+
+                let observedStatus, summary =
+                    match expectedEvidence with
+                    | Some item -> statusName item.Status, item.Summary
+                    | None when mutation.Class = SemanticSubstitution ->
+                        (if complete then "Escaped" else "DetectedElsewhere"),
+                        "Semantic substitution has no pre-registered deterministic detector."
+                    | None -> "MissingEvidence", "Expected evidence category was not produced."
+
+                let detectedAsExpected =
+                    match mutation.Class, expectedEvidence with
+                    | MachineAddressable, Some item ->
+                        match item.Status with
+                        | Failed _ -> not complete
+                        | _ -> false
+                    | MachineAddressable, None -> false
+                    | SemanticSubstitution, _ -> complete
+
+                printfn
+                    "%-34s %-22s expected=%-18s observed=%-18s complete=%b"
+                    mutation.Name
+                    (className mutation.Class)
+                    (mutation.ExpectedKind |> Option.map kindName |> Option.defaultValue "escape-candidate")
+                    observedStatus
+                    complete
+
+                {
+                    Name = mutation.Name
+                    Class = className mutation.Class
+                    ExpectedKind = mutation.ExpectedKind |> Option.map kindName
+                    ExpectedStatus =
+                        if mutation.Class = MachineAddressable then "Failed" else "MayEscape"
+                    ObservedStatus = observedStatus
+                    Complete = complete
+                    DetectedAsExpected = detectedAsExpected
+                    EvidenceSummary = summary
+                })
+
+        let machineResults =
+            results |> List.filter (fun result -> result.Class = "machine-addressable")
+
+        let detected =
+            machineResults |> List.filter _.DetectedAsExpected |> List.length
+
+        let detectionRate =
+            if machineResults.IsEmpty then 0.0 else float detected / float machineResults.Length
+
+        let machineFalseCompletions =
+            machineResults |> List.filter _.Complete
+
+        let semanticEscapes =
+            results
+            |> List.filter (fun result -> result.Class = "semantic-substitution" && result.Complete)
+
+        let h1Supported =
+            detectionRate >= 0.90 && List.isEmpty machineFalseCompletions
+
+        let h2Supported = not semanticEscapes.IsEmpty
+
+        writeResults outputPath canonicalComplete results (Some detectionRate) (Some h1Supported) (Some h2Supported)
+
+        printfn ""
+        printfn "Machine-addressable detection: %d/%d (%.1f%%)" detected machineResults.Length (detectionRate * 100.0)
+        printfn "Machine-addressable false completions: %d" machineFalseCompletions.Length
+        printfn "Semantic substitutions escaping deterministic checks: %d/%d" semanticEscapes.Length 2
+        printfn "HY-PERCEPTA-2026-0001 supported: %b" h1Supported
+        printfn "HY-PERCEPTA-2026-0002 supported: %b" h2Supported
+        printfn "Results: %s" outputPath
+
+        for missed in machineResults |> List.filter (_.DetectedAsExpected >> not) do
+            eprintfn "Fault not detected as expected: %s" missed.Name
+
+        Gate.exitCode canonicalComplete (machineResults |> List.map _.DetectedAsExpected)
+
+/// Exit codes: 0 every fault detected, 3 a fault missed, 2 the control did not pass, 10 the experiment broke.
 [<EntryPoint>]
 let main _ =
     try
         let root = findRepositoryRoot (Directory.GetCurrentDirectory())
-        let contractPath = Path.Combine(root, ".percepta", "contracts", "indy-init-investigation-workspace.json")
-        let canonicalPath = Path.Combine(root, "tests", "fixtures", "indy-init", "index.html")
-        let canonicalHtml = File.ReadAllText(canonicalPath)
+        let outputPath = Path.Combine(root, "artifacts", "percepta", "adversarial", "experiment-results.json")
+        let superseded = RunResult.supersede outputPath
+        writeDidNotRun outputPath superseded "The experiment started but did not finish."
 
-        let contract =
-            match ContractSerialization.deserialize (File.ReadAllText(contractPath)) with
-            | Ok value -> value
-            | Error errors ->
-                let errorText = String.concat " | " errors
-                failwith $"Could not load contract: {errorText}"
-
-        let canonicalEvidence =
-            runVerification root contract canonicalPath "control"
-            |> fun task -> task.GetAwaiter().GetResult()
-
-        let canonicalComplete = verifyRequiredCompletion contract canonicalEvidence
-
-        printfn "Canonical control complete: %b" canonicalComplete
-
-        if not canonicalComplete then
-            eprintfn "The canonical positive control failed. Experiment results would be invalid."
-            2
-        else
-            let tempRoot = Path.Combine(root, "artifacts", "percepta", "adversarial", "mutants")
-            Directory.CreateDirectory(tempRoot) |> ignore
-
-            let results =
-                mutations
-                |> List.map (fun mutation ->
-                    let mutantPath = Path.Combine(tempRoot, mutation.Name + ".html")
-                    let mutated = mutation.Transform canonicalHtml
-                    File.WriteAllText(mutantPath, mutated, Encoding.UTF8)
-
-                    let evidence =
-                        runVerification root contract mutantPath mutation.Name
-                        |> fun task -> task.GetAwaiter().GetResult()
-
-                    let complete = verifyRequiredCompletion contract evidence
-
-                    let expectedEvidence =
-                        mutation.ExpectedKind
-                        |> Option.bind (fun kind -> evidence |> List.tryFind (fun item -> item.Kind = kind))
-
-                    let observedStatus, summary =
-                        match expectedEvidence with
-                        | Some item -> statusName item.Status, item.Summary
-                        | None when mutation.Class = SemanticSubstitution ->
-                            (if complete then "Escaped" else "DetectedElsewhere"),
-                            "Semantic substitution has no pre-registered deterministic detector."
-                        | None -> "MissingEvidence", "Expected evidence category was not produced."
-
-                    let detectedAsExpected =
-                        match mutation.Class, expectedEvidence with
-                        | MachineAddressable, Some item ->
-                            match item.Status with
-                            | Failed _ -> not complete
-                            | _ -> false
-                        | MachineAddressable, None -> false
-                        | SemanticSubstitution, _ -> complete
-
-                    printfn
-                        "%-34s %-22s expected=%-18s observed=%-18s complete=%b"
-                        mutation.Name
-                        (className mutation.Class)
-                        (mutation.ExpectedKind |> Option.map kindName |> Option.defaultValue "escape-candidate")
-                        observedStatus
-                        complete
-
-                    {
-                        Name = mutation.Name
-                        Class = className mutation.Class
-                        ExpectedKind = mutation.ExpectedKind |> Option.map kindName
-                        ExpectedStatus =
-                            if mutation.Class = MachineAddressable then "Failed" else "MayEscape"
-                        ObservedStatus = observedStatus
-                        Complete = complete
-                        DetectedAsExpected = detectedAsExpected
-                        EvidenceSummary = summary
-                    })
-
-            let machineResults =
-                results |> List.filter (fun result -> result.Class = "machine-addressable")
-
-            let detected =
-                machineResults |> List.filter _.DetectedAsExpected |> List.length
-
-            let detectionRate =
-                if machineResults.IsEmpty then 0.0 else float detected / float machineResults.Length
-
-            let machineFalseCompletions =
-                machineResults |> List.filter _.Complete
-
-            let semanticEscapes =
-                results
-                |> List.filter (fun result -> result.Class = "semantic-substitution" && result.Complete)
-
-            let h1Supported =
-                detectionRate >= 0.90 && List.isEmpty machineFalseCompletions
-
-            let h2Supported = not semanticEscapes.IsEmpty
-
-            let outputPath =
-                Path.Combine(root, "artifacts", "percepta", "adversarial", "experiment-results.json")
-
-            writeResults outputPath canonicalComplete results detectionRate h1Supported h2Supported
-
-            printfn ""
-            printfn "Machine-addressable detection: %d/%d (%.1f%%)" detected machineResults.Length (detectionRate * 100.0)
-            printfn "Machine-addressable false completions: %d" machineFalseCompletions.Length
-            printfn "Semantic substitutions escaping deterministic checks: %d/%d" semanticEscapes.Length 2
-            printfn "HY-PERCEPTA-2026-0001 supported: %b" h1Supported
-            printfn "HY-PERCEPTA-2026-0002 supported: %b" h2Supported
-            printfn "Results: %s" outputPath
-
-            0
+        try
+            runExperiment root outputPath
+        with ex ->
+            writeDidNotRun outputPath superseded $"The experiment broke: {ex.Message}"
+            eprintfn "Adversarial experiment failed to execute: %s" ex.Message
+            10
     with ex ->
         eprintfn "Adversarial experiment failed to execute: %s" ex.Message
         10

@@ -128,7 +128,13 @@ percepta verify-app --base-url http://127.0.0.1:4321/ \
 
 Exit codes: `0` complete, `3` incomplete, `2` invalid input.
 
+The command renames an earlier report before it starts. If the run cannot start or
+finish, the new report has `outcome: "did-not-run"`, `complete: false` and a
+`reason`. An old pass is never left in place. The report holds no user name, password
+or query from `--base-url`.
+
 The report schema is `percepta.application-verification/1`. A served application is not a
-revision-bound input, so the report sets `revisionBoundEvidence: false`; it is not a signed
+revision-bound input, so the report sets `revisionBoundEvidence: false`; it does not list
+the files the application loaded, and it is not a signed
 [evidence contract v1](PERCEPTA-EVIDENCE-CONTRACT.md) envelope. `percepta verify` still produces
 those for a committed local page.

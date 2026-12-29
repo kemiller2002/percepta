@@ -132,7 +132,9 @@ jobs:
       - name: Run adversarial Percepta experiment
         run: dotnet run --project tests/Percepta.Adversarial.Tests/Percepta.Adversarial.Tests.fsproj --configuration Release
 
+      # The experiment fails when it misses a fault. Its results are still uploaded.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
         with:
           name: percepta-semantic-adversarial
           path: artifacts/percepta/adversarial

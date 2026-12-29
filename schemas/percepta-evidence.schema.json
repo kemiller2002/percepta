@@ -4,18 +4,8 @@
   "title": "Percepta Experiment Evidence Envelope",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "schemaVersion", "experimentId", "runId", "createdAt",
-    "repository", "sourceRevision",
-    "inputDigest", "inputDigestAlgorithm", "inputs",
-    "configurationDigest", "configurationDigestAlgorithm", "configuration",
-    "artifact", "dependencies",
-    "outcome", "evaluationResults", "evidenceReferences",
-    "evidenceDigest", "evidenceDigestAlgorithm",
-    "screen", "contractSha256", "generatedAtUtc", "complete", "results"
-  ],
   "properties": {
-    "schemaVersion": { "const": "1.0.0" },
+    "schemaVersion": { "enum": ["1.0.0", "1.1.0"] },
     "experimentId": { "type": "string", "minLength": 1 },
     "runId": { "type": "string", "format": "uuid" },
     "createdAt": { "type": "string", "format": "date-time" },
@@ -37,7 +27,23 @@
       "minItems": 1,
       "items": { "$ref": "#/$defs/dependencyIdentity" }
     },
-    "outcome": { "enum": ["satisfied", "not-satisfied"] },
+    "loadedFiles": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/loadedFile" }
+    },
+    "outcome": { "enum": ["satisfied", "not-satisfied", "did-not-run"] },
+    "reason": { "type": "string", "minLength": 1 },
+    "supersededEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "digest", "digestAlgorithm"],
+      "properties": {
+        "file": { "type": "string", "minLength": 1 },
+        "digest": { "$ref": "#/$defs/sha256" },
+        "digestAlgorithm": { "const": "sha-256" }
+      }
+    },
     "evaluationResults": {
       "type": "array",
       "minItems": 1,
@@ -56,11 +62,88 @@
     "complete": { "type": "boolean" },
     "results": {
       "type": "array",
-      "minItems": 1,
       "items": { "$ref": "#/$defs/evaluationResult" }
     }
   },
+  "required": ["schemaVersion", "outcome", "complete", "results"],
+  "if": { "properties": { "outcome": { "const": "did-not-run" } } },
+  "then": { "$ref": "#/$defs/didNotRun" },
+  "else": { "$ref": "#/$defs/evidence" },
   "$defs": {
+    "didNotRun": {
+      "description": "The verification could not start or stopped early. This is not evidence.",
+      "required": ["runId", "createdAt", "generatedAtUtc", "reason"],
+      "properties": {
+        "schemaVersion": { "const": "1.1.0" },
+        "complete": { "const": false },
+        "inputs": false,
+        "loadedFiles": false,
+        "evaluationResults": false,
+        "evidenceReferences": false,
+        "evidenceDigest": false
+      }
+    },
+    "evidence": {
+      "required": [
+        "schemaVersion", "experimentId", "runId", "createdAt",
+        "repository", "sourceRevision",
+        "inputDigest", "inputDigestAlgorithm", "inputs",
+        "configurationDigest", "configurationDigestAlgorithm", "configuration",
+        "artifact", "dependencies",
+        "outcome", "evaluationResults", "evidenceReferences",
+        "evidenceDigest", "evidenceDigestAlgorithm",
+        "screen", "contractSha256", "generatedAtUtc", "complete", "results"
+      ],
+      "properties": {
+        "reason": false,
+        "supersededEvidence": false,
+        "results": { "minItems": 1 }
+      },
+      "if": { "properties": { "schemaVersion": { "const": "1.0.0" } } },
+      "then": {
+        "properties": {
+          "loadedFiles": false,
+          "inputs": { "items": { "properties": { "gitConversion": false } } }
+        }
+      },
+      "else": { "required": ["loadedFiles"] },
+      "allOf": [
+        {
+          "if": { "properties": { "outcome": { "const": "satisfied" } } },
+          "then": {
+            "properties": {
+              "loadedFiles": { "items": { "properties": { "boundToSource": { "const": true } } } }
+            }
+          }
+        }
+      ]
+    },
+    "loadedFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin", "location", "resourceType", "outcome", "boundToSource"],
+      "dependentRequired": {
+        "digest": ["digestAlgorithm"],
+        "digestAlgorithm": ["digest"]
+      },
+      "properties": {
+        "origin": { "enum": ["source", "outside-source", "remote", "unobserved"] },
+        "location": { "type": "string", "minLength": 1 },
+        "resourceType": { "type": "string", "minLength": 1 },
+        "outcome": { "enum": ["loaded", "failed", "redirected", "unfinished"] },
+        "digest": { "$ref": "#/$defs/sha256" },
+        "digestAlgorithm": { "const": "sha-256" },
+        "boundToSource": { "type": "boolean" },
+        "reason": { "type": "string", "minLength": 1 },
+        "gitConversion": { "$ref": "#/$defs/gitConversion" }
+      },
+      "if": { "properties": { "origin": { "enum": ["outside-source", "remote", "unobserved"] } } },
+      "then": { "properties": { "boundToSource": { "const": false } } }
+    },
+    "gitConversion": {
+      "description": "How Git changed the committed content on the way to the disk. Absent when nothing changed.",
+      "enum": ["checkout", "lfs"]
+    },
     "sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
@@ -77,7 +160,8 @@
         "role": { "type": "string", "minLength": 1 },
         "path": { "type": "string", "minLength": 1 },
         "digest": { "$ref": "#/$defs/sha256" },
-        "digestAlgorithm": { "const": "sha-256" }
+        "digestAlgorithm": { "const": "sha-256" },
+        "gitConversion": { "$ref": "#/$defs/gitConversion" }
       }
     },
     "configuration": {

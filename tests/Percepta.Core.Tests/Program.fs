@@ -1,6 +1,8 @@
 open System
+open System.IO
 open Percepta.Core
 open Percepta.Core.Compilation
+open Percepta.Core.LoadedFiles
 open Percepta.Examples
 
 let mutable failures = []
@@ -287,6 +289,109 @@ do
     check "spec: the catalog's command tables and carrier are read from markdown" (
         Specification.readCatalog "Every command is carried inside Envelope.\n\n| Command | Primary event(s) |\n| --- | --- |\n| OpenValve | ValveOpened |\n| `Flush` | Flushed |\n\n| Event | x |\n| --- | --- |\n| ValveOpened | y |"
             = { Carrier = Some "Envelope"; Commands = [ "OpenValve"; "Flush" ] })
+
+// ---------------------------------------------------------------- evidence contract 1.1.0 and 1.0.0
+
+do
+    let rec repositoryRoot (directory: DirectoryInfo) =
+        if Directory.Exists(Path.Combine(directory.FullName, "tests", "fixtures", "evidence")) then
+            directory.FullName
+        else
+            repositoryRoot directory.Parent
+
+    // Written by the 0.4.0 command for a synthetic repository, before contract 1.1.0 existed.
+    let published =
+        Path.Combine(repositoryRoot (DirectoryInfo AppContext.BaseDirectory), "tests", "fixtures", "evidence", "contract-1.0.0.json")
+        |> File.ReadAllText
+
+    let source: LoadedFile =
+        {
+            Origin = SourceFile
+            Location = "index.html"
+            ResourceType = "document"
+            Outcome = Loaded
+            Digest = None
+            BoundToSource = true
+            Reason = None
+            GitConversion = None
+        }
+
+    match EvidenceEnvelope.deserialize published with
+    | Error errors -> check $"evidence 1.0.0 is still read: {errors}" false
+    | Ok first ->
+        check "evidence 1.0.0 is read without loaded files" (first.LoadedFiles = None)
+        check "evidence 1.0.0 keeps its digest" (EvidenceEnvelope.computeEvidenceDigest first = first.EvidenceDigest)
+        check "evidence 1.0.0 is written back unchanged" (EvidenceEnvelope.serialize first = published)
+
+        let target = first.Inputs |> List.find (fun input -> input.Role = "target")
+        let page = { source with Digest = Some target.Digest }
+
+        // serialize recomputes the digest, so only the content can be at fault.
+        let withFiles outcome files =
+            EvidenceEnvelope.serialize
+                { first with
+                    SchemaVersion = EvidenceEnvelope.SchemaVersion
+                    Outcome = outcome
+                    LoadedFiles = files }
+
+        let isRead outcome files =
+            withFiles outcome (Some files) |> EvidenceEnvelope.deserialize |> Result.isOk
+
+        let satisfied = EvidenceEnvelope.Satisfied
+        let remote = { page with Origin = Remote; Location = "https://example.invalid"; BoundToSource = false }
+
+        check "evidence 1.1.0 round-trips" (
+            match withFiles satisfied (Some [ page ]) |> EvidenceEnvelope.deserialize with
+            | Ok read -> read.LoadedFiles = Some [ page ] && EvidenceEnvelope.computeEvidenceDigest read = read.EvidenceDigest
+            | Error _ -> false)
+
+        check "loaded files change the evidence digest" (
+            let digest files =
+                EvidenceEnvelope.computeEvidenceDigest { first with LoadedFiles = Some files }
+
+            digest [ page ] <> digest [ page; { page with Location = "app.js" } ])
+
+        check "evidence 1.1.0 without loaded files is rejected" (
+            withFiles satisfied None |> EvidenceEnvelope.deserialize |> Result.isError)
+
+        check "evidence 1.0.0 with loaded files is rejected" (
+            EvidenceEnvelope.serialize { first with LoadedFiles = Some [ page ] }
+            |> EvidenceEnvelope.deserialize
+            |> Result.isError)
+
+        check "an unbound file is read when the outcome is not satisfied" (isRead EvidenceEnvelope.NotSatisfied [ page; remote ])
+        check "an unbound file cannot be satisfied" (not (isRead satisfied [ page; remote ]))
+        check "a remote file cannot be bound" (not (isRead satisfied [ page; { remote with BoundToSource = true } ]))
+        check "a loaded file without a digest cannot be bound" (not (isRead satisfied [ page; { source with Location = "app.js" } ]))
+
+        let codes files =
+            EvidenceEnvelope.validate
+                {
+                    SourceRoot = Path.GetTempPath()
+                    Repository = first.Repository
+                    SourceRevision = first.SourceRevision
+                    TrustedArtifact = None
+                }
+                { first with LoadedFiles = Some files }
+            |> fun result -> result.Findings |> List.map _.Code
+
+        check "evidence whose target was not loaded is reported" (
+            List.contains "PERCEPTA.EVIDENCE.TARGET_NOT_LOADED" (codes [ { page with Location = "other.html" } ])
+            && not (List.contains "PERCEPTA.EVIDENCE.TARGET_NOT_LOADED" (codes [ page ])))
+
+    check "addresses in messages keep only their origin" (
+        redactAddresses "at https://me:pw@example.invalid:8443/path/token?key=1#x and file:///work/index.html?key=1#x" =
+            "at https://example.invalid:8443 and file:///work/index.html")
+
+    check "messages lose whatever follows ? or #, also outside a whole address" (
+        redactAddresses "missing: /work/index.html?key=1#x (Parameter 'a%3Fkey=2')" = "missing: /work/index.html (Parameter 'a')")
+
+    check "an address as typed keeps neither its credentials nor its query, valid or not" (
+        [ "https://me:p/w@example.invalid/a?key=1"; "http:/me:pw@example.invalid/a#x"; "https//me:pw@example.invalid/a%3fkey"; "dist/@scope/a.html?key=1" ]
+        |> List.map withoutSecrets = [ "https://example.invalid/a"; "http:/example.invalid/a"; "https//example.invalid/a"; "dist/@scope/a.html" ])
+
+    check "a name is text only when its bytes are UTF-8" (
+        (percentDecoded "/a%C3%A9.js" |> strictText) = Some "/a\u00e9.js" && (percentDecoded "/%FF.js" |> strictText).IsNone)
 
 if List.isEmpty failures then
     printfn "Percepta.Core.Tests: all checks passed."

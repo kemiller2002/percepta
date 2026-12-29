@@ -126,7 +126,10 @@ These cases are not detected: text that is off-screen, clipped or the same colou
 
 Verification writes a JSON evidence report containing each declared obligation.
 
-Required evidence gates completion.
+Required evidence gates completion. So do the files the page loads: each must be
+the one held by the commit. A run that cannot start or finish replaces the old
+result with one that says so. See
+[PERCEPTA-EVIDENCE-CONTRACT.md](PERCEPTA-EVIDENCE-CONTRACT.md).
 
 ```text
 Passed              acceptable
@@ -179,6 +182,11 @@ External visual review cannot override deterministic failures.
 
 ## Completion gate
 
-The CLI exits non-zero when required evidence is missing, unavailable, or failed.
+The CLI exits non-zero when required evidence is missing, unavailable, or failed,
+when a loaded file is not the commit's, and when the run did not happen.
+
+The adversarial experiment (`tests/Percepta.Adversarial.Tests`) is a gate too. It
+exits `3` when it misses a fault, `2` when the unchanged page does not pass, and
+`10` when it breaks. It writes its results in every case, and workflows upload them.
 
 This allows ROS, CI, and other governing systems to use Percepta verification as a completion gate without giving Percepta authority over the underlying domain state.

@@ -2,6 +2,7 @@ namespace Percepta.Adapter.Playwright
 
 open System
 open System.IO
+open System.Runtime.InteropServices
 open System.Security.Cryptography
 open System.Text.Json
 open System.Threading.Tasks
@@ -25,6 +26,14 @@ module BrowserVerification =
             ScreenshotDirectory: string
             BaselineDirectory: string
             UpdateBaselines: bool
+        }
+
+    type BrowserRun =
+        {
+            Evidence: AdapterEvidence list
+            LoadedFiles: LoadRecorder.FileLoad list
+            /// Why the browser checks could not start or finish.
+            StoppedEarly: string option
         }
 
     type private Fixture =
@@ -707,7 +716,7 @@ module BrowserVerification =
             return [ structural; stateProjection; interaction; accessibility; responsive; visual ]
         }
 
-    let private withBrowser (url: string) (body: IPage -> Task<AdapterEvidence list>) =
+    let private withBrowser (recorder: LoadRecorder.Recorder) (url: string) (body: IPage -> Task<AdapterEvidence list>) =
         task {
             try
                 let! playwright = Microsoft.Playwright.Playwright.CreateAsync()
@@ -715,30 +724,78 @@ module BrowserVerification =
 
                 let! browser =
                     playwright.Chromium.LaunchAsync(
-                        BrowserTypeLaunchOptions(Headless = true)
+                        BrowserTypeLaunchOptions(Headless = true, Args = recorder.LaunchArguments)
                     )
 
-                let! page = browser.NewPageAsync()
+                let! context = browser.NewContextAsync()
+                let! loadedFiles = recorder.Watch browser context
+                let! page = context.NewPageAsync()
 
                 do! page.GotoAsync(url) :> Task
 
                 let! results = body page
+                let! files = loadedFiles ()
                 do! browser.CloseAsync()
-                return results
-            with ex ->
+
                 return
-                    adapterKinds
-                    |> List.map (fun kind ->
-                        evidence
-                            kind
-                            (Unavailable ex.Message)
-                            "Browser verification could not run."
-                            [])
+                    {
+                        Evidence = results
+                        LoadedFiles = recorder.AfterClose files
+                        StoppedEarly = None
+                    }
+            with ex ->
+                let reason = LoadedFiles.redactAddresses ex.Message
+
+                return
+                    {
+                        Evidence =
+                            adapterKinds
+                            |> List.map (fun kind ->
+                                evidence kind (Unavailable reason) "Browser verification could not run." [])
+                        LoadedFiles = []
+                        StoppedEarly = Some reason
+                    }
+        }
+
+    /// The browser can still add a file, so an attempt that fails is repeated.
+    let rec private removeFolder attempts path =
+        try
+            if Directory.Exists path then
+                Directory.Delete(path, true)
+        with
+        | :? IOException
+        | :? UnauthorizedAccessException ->
+            if attempts > 1 then
+                Threading.Thread.Sleep 50
+                removeFolder (attempts - 1) path
+
+    /// Verifies a page and records every file it loaded.
+    let verifyRecorded options contract =
+        let fixtures = options.StateFixturePaths |> List.map loadFixture
+
+        task {
+            // Holds whole addresses and copies of files, so it goes away with the run, also when the run is stopped.
+            let folder = Directory.CreateTempSubdirectory "percepta-run-"
+
+            let stopSignals =
+                [ PosixSignal.SIGINT; PosixSignal.SIGTERM ]
+                |> List.map (fun signal ->
+                    PosixSignalRegistration.Create(signal, (fun _ -> removeFolder 5 folder.FullName)))
+
+            try
+                return!
+                    withBrowser (LoadRecorder.recorder folder.FullName) (normalizeUrl options.Url) (fun page ->
+                        runChecks page options contract fixtures)
+            finally
+                stopSignals |> List.iter _.Dispose()
+                removeFolder 5 folder.FullName
         }
 
     let verify options contract =
-        let fixtures = options.StateFixturePaths |> List.map loadFixture
-        withBrowser (normalizeUrl options.Url) (fun page -> runChecks page options contract fixtures)
+        task {
+            let! run = verifyRecorded options contract
+            return run.Evidence
+        }
 
     /// Waits for the bound screen's identity. Error carries the identities actually rendered.
     let private establishScreen (page: IPage) (target: ScreenTarget) =
@@ -794,7 +851,7 @@ module BrowserVerification =
     let verifyBound (target: ScreenTarget) (options: Options) (contract: ScreenContract) =
         let fixtures = options.StateFixturePaths |> List.map loadFixture
 
-        withBrowser (normalizeUrl options.Url) (fun page ->
+        let check page =
             task {
                 match! establishScreen page target with
                 | Error reason ->
@@ -838,8 +895,13 @@ module BrowserVerification =
                                 (Unavailable "STATE-INJECTION-UNSUPPORTED: the application declares no state-injection hook, so state-dependent obligations cannot be exercised.")
                                 "State-dependent obligations cannot be exercised."
                                 results
-            })
+            }
 
+        // A served application is not bound to a commit, so its files are not recorded.
+        task {
+            let! run = withBrowser LoadRecorder.ignoreFiles (normalizeUrl options.Url) check
+            return run.Evidence
+        }
 
     let doctor () =
         task {
