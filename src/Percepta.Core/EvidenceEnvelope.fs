@@ -6,11 +6,21 @@ open System.Security.Cryptography
 open System.Text
 open System.Text.Json
 open Percepta.Core.Evidence
+open Percepta.Core.LoadedFiles
 
 module EvidenceEnvelope =
 
+    /// The contract version this build writes.
     [<Literal>]
-    let SchemaVersion = "1.0.0"
+    let SchemaVersion = "1.1.0"
+
+    /// The first contract version. It does not record the files a page loaded.
+    [<Literal>]
+    let FirstSchemaVersion = "1.0.0"
+
+    /// Release artifact metadata and validation results keep their own, unchanged format.
+    [<Literal>]
+    let MetadataSchemaVersion = "1.0.0"
 
     [<Literal>]
     let Sha256Algorithm = "sha-256"
@@ -25,6 +35,8 @@ module EvidenceEnvelope =
             Path: string
             Digest: string
             DigestAlgorithm: string
+            /// How Git changed the committed content into this one. None when both are the same bytes.
+            GitConversion: string option
         }
 
     type EffectiveConfiguration =
@@ -71,6 +83,8 @@ module EvidenceEnvelope =
             Inputs: InputIdentity list
             InputDigest: string
             InputDigestAlgorithm: string
+            /// None for contract 1.0.0, which did not record them.
+            LoadedFiles: LoadedFile list option
             Configuration: EffectiveConfiguration
             ConfigurationDigest: string
             ConfigurationDigestAlgorithm: string
@@ -182,7 +196,7 @@ module EvidenceEnvelope =
                (character >= '0' && character <= '9')
                || (character >= 'a' && character <= 'f'))
 
-    let private writeEvidenceRecord (writer: Utf8JsonWriter) (record: EvidenceRecord) =
+    let internal writeEvidenceRecord (writer: Utf8JsonWriter) (record: EvidenceRecord) =
         let status, reason = statusName record.Status
         writer.WriteStartObject()
         writer.WriteString("requirement", verificationValue record.Requirement)
@@ -205,13 +219,46 @@ module EvidenceEnvelope =
         writer.WriteEndArray()
         writer.WriteEndObject()
 
+    let private writeConversion (writer: Utf8JsonWriter) (conversion: string option) =
+        conversion |> Option.iter (fun value -> writer.WriteString("gitConversion", value))
+
     let private writeInput (writer: Utf8JsonWriter) (input: InputIdentity) =
         writer.WriteStartObject()
         writer.WriteString("role", input.Role)
         writer.WriteString("path", input.Path)
         writer.WriteString("digest", input.Digest)
         writer.WriteString("digestAlgorithm", input.DigestAlgorithm)
+        writeConversion writer input.GitConversion
         writer.WriteEndObject()
+
+    let private writeLoadedFile (writer: Utf8JsonWriter) (file: LoadedFile) =
+        writer.WriteStartObject()
+        writer.WriteString("origin", nameIn origins file.Origin)
+        writer.WriteString("location", file.Location)
+        writer.WriteString("resourceType", file.ResourceType)
+        writer.WriteString("outcome", nameIn outcomes file.Outcome)
+
+        file.Digest
+        |> Option.iter (fun digest ->
+            writer.WriteString("digest", digest)
+            writer.WriteString("digestAlgorithm", Sha256Algorithm))
+
+        writer.WriteBoolean("boundToSource", file.BoundToSource)
+        file.Reason |> Option.iter (fun reason -> writer.WriteString("reason", reason))
+        writeConversion writer file.GitConversion
+        writer.WriteEndObject()
+
+    let private writeLoadedFiles (writer: Utf8JsonWriter) (files: LoadedFile list option) =
+        files
+        |> Option.iter (fun files ->
+            writer.WriteStartArray "loadedFiles"
+
+            files
+            |> List.sortBy (fun file ->
+                file.Location, file.ResourceType, nameIn outcomes file.Outcome, defaultArg file.Digest "")
+            |> List.iter (writeLoadedFile writer)
+
+            writer.WriteEndArray())
 
     let private writeConfiguration (writer: Utf8JsonWriter) (configuration: EffectiveConfiguration) =
         writer.WriteStartObject()
@@ -301,6 +348,7 @@ module EvidenceEnvelope =
                 writeInput writer input
 
             writer.WriteEndArray()
+            writeLoadedFiles writer report.LoadedFiles
             writer.WriteString("configurationDigest", report.ConfigurationDigest)
             writer.WriteString("configurationDigestAlgorithm", report.ConfigurationDigestAlgorithm)
             writer.WritePropertyName("configuration")
@@ -358,6 +406,7 @@ module EvidenceEnvelope =
                 writeInput writer input
 
             writer.WriteEndArray()
+            writeLoadedFiles writer report.LoadedFiles
             writer.WriteString("configurationDigest", report.ConfigurationDigest)
             writer.WriteString("configurationDigestAlgorithm", report.ConfigurationDigestAlgorithm)
             writer.WritePropertyName("configuration")
@@ -390,7 +439,7 @@ module EvidenceEnvelope =
             writer.WriteString("evidenceDigestAlgorithm", report.EvidenceDigestAlgorithm)
 
             // Compatibility projection for existing 0.1.x consumers. The validator
-            // checks that these aliases agree with the authoritative v1.0.0 fields.
+            // checks that these aliases agree with the authoritative fields.
             writer.WriteString("screen", screenValue report.Screen)
             writer.WriteString("contractSha256", report.Configuration.ContractSha256)
             writer.WriteString("generatedAtUtc", report.CreatedAt)
@@ -467,7 +516,51 @@ module EvidenceEnvelope =
             Path = stringProperty "path" element
             Digest = stringProperty "digest" element
             DigestAlgorithm = stringProperty "digestAlgorithm" element
+            GitConversion = optionalString "gitConversion" element
         }
+
+    let private namedProperty names name element =
+        let value = stringProperty name element
+
+        tryNamed names value
+        |> Option.defaultWith (fun () -> raise (FormatException($"Property '{name}' has unsupported value '{value}'.")))
+
+    let private parseLoadedFile element =
+        {
+            Origin = namedProperty origins "origin" element
+            Location = stringProperty "location" element
+            ResourceType = stringProperty "resourceType" element
+            Outcome = namedProperty outcomes "outcome" element
+            Digest =
+                optionalString "digest" element
+                |> Option.map (fun digest ->
+                    if stringProperty "digestAlgorithm" element <> Sha256Algorithm || not (isSha256 digest) then
+                        raise (FormatException("Property 'loadedFiles.digest' must be a lowercase SHA-256 digest."))
+
+                    digest)
+            BoundToSource = boolProperty "boundToSource" element
+            Reason = optionalString "reason" element
+            GitConversion = optionalString "gitConversion" element
+        }
+
+    /// Contract 1.1.0 requires the files the page loaded; contract 1.0.0 has no such property.
+    let private parseLoadedFiles schemaVersion root =
+        match schemaVersion, (root: JsonElement).TryGetProperty "loadedFiles" with
+        | FirstSchemaVersion, (true, _) ->
+            raise (FormatException("Property 'loadedFiles' is not part of evidence contract 1.0.0."))
+        | FirstSchemaVersion, _ -> None
+        | _ ->
+            let files = arrayProperty "loadedFiles" root |> List.map parseLoadedFile
+
+            if List.isEmpty files then
+                raise (FormatException("At least one loaded file is required."))
+
+            for file in files do
+                if file.BoundToSource
+                   && (file.Origin <> SourceFile || (file.Outcome = Loaded && Option.isNone file.Digest)) then
+                    raise (FormatException($"Loaded file '{file.Location}' cannot be bound to the source revision."))
+
+            Some files
 
     let private parseConfiguration element =
         {
@@ -556,7 +649,7 @@ module EvidenceEnvelope =
             let root = document.RootElement
             let schemaVersion = stringProperty "schemaVersion" root
 
-            if schemaVersion <> SchemaVersion then
+            if schemaVersion <> SchemaVersion && schemaVersion <> FirstSchemaVersion then
                 raise (FormatException($"Unsupported evidence schemaVersion '{schemaVersion}'."))
 
             let createdAt = stringProperty "createdAt" root
@@ -598,6 +691,11 @@ module EvidenceEnvelope =
             for input in inputs do
                 checkDigest "input.digest" input.DigestAlgorithm input.Digest
 
+                if schemaVersion = FirstSchemaVersion && input.GitConversion.IsSome then
+                    raise (FormatException("Property 'inputs.gitConversion' is not part of evidence contract 1.0.0."))
+
+            let loadedFiles = parseLoadedFiles schemaVersion root
+
             let evaluationResults =
                 arrayProperty "evaluationResults" root |> List.map parseEvidenceRecord
 
@@ -624,6 +722,10 @@ module EvidenceEnvelope =
             if complete <> (outcome = Satisfied) then
                 raise (FormatException("Compatibility property 'complete' conflicts with 'outcome'."))
 
+            if outcome = Satisfied
+               && loadedFiles |> Option.exists (List.exists (_.BoundToSource >> not)) then
+                raise (FormatException("Property 'outcome' is satisfied although a loaded file is not bound to the source revision."))
+
             let report: EvidenceReport =
                 {
                     SchemaVersion = schemaVersion
@@ -635,6 +737,7 @@ module EvidenceEnvelope =
                     Inputs = inputs
                     InputDigest = inputDigest
                     InputDigestAlgorithm = inputAlgorithm
+                    LoadedFiles = loadedFiles
                     Configuration = configuration
                     ConfigurationDigest = configurationDigest
                     ConfigurationDigestAlgorithm = configurationAlgorithm
@@ -659,7 +762,7 @@ module EvidenceEnvelope =
             let root = document.RootElement
             let schemaVersion = stringProperty "schemaVersion" root
 
-            if schemaVersion <> SchemaVersion then
+            if schemaVersion <> MetadataSchemaVersion then
                 raise (FormatException($"Unsupported artifact metadata schemaVersion '{schemaVersion}'."))
 
             let artifact = parseArtifact (requireProperty "artifact" root)
@@ -696,7 +799,7 @@ module EvidenceEnvelope =
         let addInvalid code message = invalid.Add({ Code = code; Message = message })
         let addUnverifiable code message = unverifiable.Add({ Code = code; Message = message })
 
-        if report.SchemaVersion <> SchemaVersion then
+        if report.SchemaVersion <> SchemaVersion && report.SchemaVersion <> FirstSchemaVersion then
             addInvalid "PERCEPTA.EVIDENCE.SCHEMA_UNSUPPORTED" $"Unsupported evidence schemaVersion '{report.SchemaVersion}'."
 
         if report.Repository <> context.Repository then
@@ -726,6 +829,30 @@ module EvidenceEnvelope =
         if recomputedInputs.Count = report.Inputs.Length
            && computeInputDigest (List.ofSeq recomputedInputs) <> report.InputDigest then
             addInvalid "PERCEPTA.EVIDENCE.INPUT_SET_MISMATCH" "The aggregate input digest does not match the referenced inputs."
+
+        for file in defaultArg report.LoadedFiles [] do
+            match file.Origin, file.BoundToSource with
+            | Remote, _ -> addUnverifiable "PERCEPTA.EVIDENCE.LOADED_FILE_REMOTE" (describeUnbound file)
+            | Unobserved, _ -> addUnverifiable "PERCEPTA.EVIDENCE.LOADED_FILE_UNOBSERVED" (describeUnbound file)
+            | OutsideSource, _
+            | SourceFile, false ->
+                addInvalid "PERCEPTA.EVIDENCE.LOADED_FILE_SOURCE_MISMATCH" (describeUnbound file)
+            | SourceFile, true ->
+                match safePath context.SourceRoot file.Location with
+                | Error message -> addInvalid "PERCEPTA.EVIDENCE.LOADED_FILE_PATH_INVALID" message
+                | Ok path ->
+                    let digest = if File.Exists path then Some(sha256File path) else None
+
+                    if digest <> file.Digest then
+                        addInvalid "PERCEPTA.EVIDENCE.LOADED_FILE_MISMATCH" $"Loaded file differs: {file.Location}"
+
+        for target in report.Inputs |> List.filter (fun input -> input.Role = "target") do
+            let wasLoaded =
+                report.LoadedFiles
+                |> Option.forall (List.exists (fun file -> file.Location = target.Path && file.Digest = Some target.Digest))
+
+            if not wasLoaded then
+                addInvalid "PERCEPTA.EVIDENCE.TARGET_NOT_LOADED" $"The loaded files do not include the target: {target.Path}"
 
         match safePath context.SourceRoot report.Configuration.ContractReference with
         | Error message -> addInvalid "PERCEPTA.EVIDENCE.CONFIGURATION_PATH_INVALID" message
@@ -762,7 +889,7 @@ module EvidenceEnvelope =
                 "PERCEPTA.EVIDENCE.ARTIFACT_TRUST_UNAVAILABLE"
                 "Trusted Percepta artifact metadata is unavailable."
         | Some trusted ->
-            if trusted.SchemaVersion <> SchemaVersion then
+            if trusted.SchemaVersion <> MetadataSchemaVersion then
                 addUnverifiable
                     "PERCEPTA.EVIDENCE.ARTIFACT_TRUST_UNSUPPORTED"
                     "Trusted artifact metadata uses an unsupported schema version."

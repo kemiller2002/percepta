@@ -20,9 +20,12 @@ percepta validate-evidence --evidence <evidence.json> \
   --trusted-artifact-metadata <verified-archive>/percepta-artifact.json
 ```
 
-`verify` exits `0` only when every required evidence category is acceptable.
-It exits `3` when a required category is `Failed` or `Unavailable`, and `2` for
-invalid input. Treat any exit code other than `0` as not complete.
+`verify` exits `0` only when every required evidence category is acceptable and
+every file the page loaded is the one held by the commit. It exits `3` when a
+required category is `Failed` or `Unavailable`, when a loaded file is not the
+commit's, or when the run stopped early. It exits `2` for invalid input. A run
+that did not happen replaces the old result with one that says so. The old result
+is renamed, not deleted. Treat any exit code other than `0` as not complete.
 
 The archive's `percepta-artifact.json` identifies the released assembly and its
 resolved dependencies. Trust it only after verifying the archive checksum and

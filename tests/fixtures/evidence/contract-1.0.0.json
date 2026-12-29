@@ -1,0 +1,291 @@
+{
+  "schemaVersion": "1.0.0",
+  "experimentId": "investigation-workspace",
+  "runId": "9fe077f3-74a9-47e1-918e-e8e8ea16c917",
+  "createdAt": "2026-12-28T23:33:23.4302551\u002B00:00",
+  "repository": "https://example.invalid/synthetic/app",
+  "sourceRevision": "f6c2b8d23649e3a5af9baa5faef3de4c6153dea6",
+  "inputDigest": "09eda7da55fa7a4083285f526f4bf7025f35844355d68004180e6e24b2a1eb4a",
+  "inputDigestAlgorithm": "sha-256",
+  "inputs": [
+    {
+      "role": "contract",
+      "path": ".percepta/contracts/indy-init-investigation-workspace.json",
+      "digest": "265a8d05f6f7c3f14938819a18e3d3e6f239f03865b88b18784dab4af7b2516d",
+      "digestAlgorithm": "sha-256"
+    },
+    {
+      "role": "fixture",
+      "path": "blocked.json",
+      "digest": "690221af229b8e71cfe5e422a14b78dfd0f7b683134ed1de5d19f13a9438b6f9",
+      "digestAlgorithm": "sha-256"
+    },
+    {
+      "role": "fixture",
+      "path": "legal.json",
+      "digest": "0f0972e56cfd1acd8d3d6e0da44517846d7ababe24e0e8c49a0828e5b7db22ec",
+      "digestAlgorithm": "sha-256"
+    },
+    {
+      "role": "target",
+      "path": "index.html",
+      "digest": "e4c119ac018f480942caafd7d7ad4c0390ca24ae6983eeef206fdf8c88cb641b",
+      "digestAlgorithm": "sha-256"
+    }
+  ],
+  "configurationDigest": "ba61e2ca7b1b855836c4916a4f0e874bd9bd37104245ba5439a524bfeca72bdc",
+  "configurationDigestAlgorithm": "sha-256",
+  "configuration": {
+    "contractReference": ".percepta/contracts/indy-init-investigation-workspace.json",
+    "contractSha256": "db53110e451a34e7d631cd61be0664ce5ab7260ce86f3f1820ee981ad1658ec5",
+    "updateBaselines": false
+  },
+  "artifact": {
+    "artifactName": "percepta-semantic",
+    "artifactVersion": "1.0.0",
+    "artifactSourceRevision": "e18367b26fa801397980feec5225133e62e7eccb",
+    "artifactDigest": "4865941bce4286ce2966d435d25acb28f32074b761eabee25663b5fe33d2b1aa",
+    "artifactDigestAlgorithm": "sha-256"
+  },
+  "dependencies": [
+    {
+      "dependencyName": "EchelonFoundry.Aegis.Core",
+      "dependencyVersion": "2.0.2",
+      "dependencyDigest": "303e390c975f6b3db59a04c42b516a77dd4e725663c98c476a6d0219ad2aff10",
+      "dependencyDigestAlgorithm": "sha-256"
+    },
+    {
+      "dependencyName": "FSharp.Core",
+      "dependencyVersion": "10.1.401",
+      "dependencyDigest": "39b0b7f06c11bedd93f94b6f101fffd645f1c4437a5a6d3ee79259f855aeb11a",
+      "dependencyDigestAlgorithm": "sha-256"
+    },
+    {
+      "dependencyName": "Microsoft.Playwright",
+      "dependencyVersion": "1.63.0",
+      "dependencyDigest": "7e55d0c8a1b76ecf1b94477acec749f89e84a1747b857624ea0e5e57b69b6947",
+      "dependencyDigestAlgorithm": "sha-256"
+    }
+  ],
+  "outcome": "satisfied",
+  "evaluationResults": [
+    {
+      "requirement": "contract-validation",
+      "kind": "contract-validation",
+      "required": true,
+      "status": "Passed",
+      "summary": "Typed contract parsed and validated successfully.",
+      "source": "percepta-core",
+      "evidenceReferences": [
+        ".percepta/contracts/indy-init-investigation-workspace.json"
+      ]
+    },
+    {
+      "requirement": "structural",
+      "kind": "structural",
+      "required": true,
+      "status": "Passed",
+      "summary": "Required semantic structure is present.",
+      "source": "playwright",
+      "evidenceReferences": []
+    },
+    {
+      "requirement": "state-projection",
+      "kind": "state-projection",
+      "required": true,
+      "status": "Passed",
+      "summary": "All declared state projections are exercised and visible.",
+      "source": "playwright",
+      "evidenceReferences": [
+        "blocked-investigation"
+      ]
+    },
+    {
+      "requirement": "interaction",
+      "kind": "interaction",
+      "required": true,
+      "status": "Passed",
+      "summary": "Capability exposure and legality projections are correct.",
+      "source": "playwright",
+      "evidenceReferences": [
+        "blocked-investigation"
+      ]
+    },
+    {
+      "requirement": "accessibility",
+      "kind": "accessibility",
+      "required": true,
+      "status": "Passed",
+      "summary": "Basic accessibility invariants pass.",
+      "source": "playwright",
+      "evidenceReferences": []
+    },
+    {
+      "requirement": "responsive",
+      "kind": "responsive",
+      "required": true,
+      "status": "Passed",
+      "summary": "Required semantics survive all declared viewport classes.",
+      "source": "playwright",
+      "evidenceReferences": [
+        ".percepta/evidence/investigation-workspace/screenshots/ipad-portrait.png",
+        ".percepta/evidence/investigation-workspace/screenshots/ipad-landscape.png",
+        ".percepta/evidence/investigation-workspace/screenshots/narrow-phone.png",
+        ".percepta/evidence/investigation-workspace/screenshots/desktop-reference.png"
+      ]
+    },
+    {
+      "requirement": "visual-regression",
+      "kind": "visual-regression",
+      "required": false,
+      "status": "Unavailable",
+      "reason": "No baseline exists for \u0027ipad-portrait\u0027. | No baseline exists for \u0027ipad-landscape\u0027. | No baseline exists for \u0027narrow-phone\u0027. | No baseline exists for \u0027desktop-reference\u0027.",
+      "summary": "Visual regression evidence is incomplete or differs.",
+      "source": "playwright",
+      "evidenceReferences": [
+        ".percepta/evidence/investigation-workspace/screenshots/ipad-portrait.png",
+        ".percepta/evidence/investigation-workspace/screenshots/ipad-landscape.png",
+        ".percepta/evidence/investigation-workspace/screenshots/narrow-phone.png",
+        ".percepta/evidence/investigation-workspace/screenshots/desktop-reference.png"
+      ]
+    },
+    {
+      "requirement": "semantic-visual-review",
+      "kind": "semantic-visual-review",
+      "required": false,
+      "status": "Unavailable",
+      "reason": "No semantic visual review evidence was supplied.",
+      "summary": "Semantic visual review is supporting evidence and was not supplied.",
+      "source": "external-semantic-review",
+      "evidenceReferences": []
+    }
+  ],
+  "evidenceReferences": [
+    {
+      "kind": "verification-artifact",
+      "path": ".percepta/evidence/investigation-workspace/screenshots/desktop-reference.png",
+      "sourceRevision": "f6c2b8d23649e3a5af9baa5faef3de4c6153dea6",
+      "digest": "7b7a0fbf6c95708395547a914fbc0be375f46938c93204f70914e49d9fba618b",
+      "digestAlgorithm": "sha-256"
+    },
+    {
+      "kind": "verification-artifact",
+      "path": ".percepta/evidence/investigation-workspace/screenshots/ipad-landscape.png",
+      "sourceRevision": "f6c2b8d23649e3a5af9baa5faef3de4c6153dea6",
+      "digest": "f73af7edd512abf77e7a1586f773c88967d28c258f9fef3ee921cde936af0246",
+      "digestAlgorithm": "sha-256"
+    },
+    {
+      "kind": "verification-artifact",
+      "path": ".percepta/evidence/investigation-workspace/screenshots/ipad-portrait.png",
+      "sourceRevision": "f6c2b8d23649e3a5af9baa5faef3de4c6153dea6",
+      "digest": "f491356f3abc753fd03a64f1df19529291f21f6d41e026dce3015298a6411577",
+      "digestAlgorithm": "sha-256"
+    },
+    {
+      "kind": "verification-artifact",
+      "path": ".percepta/evidence/investigation-workspace/screenshots/narrow-phone.png",
+      "sourceRevision": "f6c2b8d23649e3a5af9baa5faef3de4c6153dea6",
+      "digest": "b5829eb7bcf83565be415577b680eb858c5bb5a09e7f08d480a4b560762acebd",
+      "digestAlgorithm": "sha-256"
+    }
+  ],
+  "evidenceDigest": "abf05ff7e68b9bcf2315d369d0129578a13d66b1283711a6714378337fcf4a0e",
+  "evidenceDigestAlgorithm": "sha-256",
+  "screen": "investigation-workspace",
+  "contractSha256": "db53110e451a34e7d631cd61be0664ce5ab7260ce86f3f1820ee981ad1658ec5",
+  "generatedAtUtc": "2026-12-28T23:33:23.4302551\u002B00:00",
+  "complete": true,
+  "results": [
+    {
+      "requirement": "contract-validation",
+      "kind": "contract-validation",
+      "required": true,
+      "status": "Passed",
+      "summary": "Typed contract parsed and validated successfully.",
+      "source": "percepta-core",
+      "evidenceReferences": [
+        ".percepta/contracts/indy-init-investigation-workspace.json"
+      ]
+    },
+    {
+      "requirement": "structural",
+      "kind": "structural",
+      "required": true,
+      "status": "Passed",
+      "summary": "Required semantic structure is present.",
+      "source": "playwright",
+      "evidenceReferences": []
+    },
+    {
+      "requirement": "state-projection",
+      "kind": "state-projection",
+      "required": true,
+      "status": "Passed",
+      "summary": "All declared state projections are exercised and visible.",
+      "source": "playwright",
+      "evidenceReferences": [
+        "blocked-investigation"
+      ]
+    },
+    {
+      "requirement": "interaction",
+      "kind": "interaction",
+      "required": true,
+      "status": "Passed",
+      "summary": "Capability exposure and legality projections are correct.",
+      "source": "playwright",
+      "evidenceReferences": [
+        "blocked-investigation"
+      ]
+    },
+    {
+      "requirement": "accessibility",
+      "kind": "accessibility",
+      "required": true,
+      "status": "Passed",
+      "summary": "Basic accessibility invariants pass.",
+      "source": "playwright",
+      "evidenceReferences": []
+    },
+    {
+      "requirement": "responsive",
+      "kind": "responsive",
+      "required": true,
+      "status": "Passed",
+      "summary": "Required semantics survive all declared viewport classes.",
+      "source": "playwright",
+      "evidenceReferences": [
+        ".percepta/evidence/investigation-workspace/screenshots/ipad-portrait.png",
+        ".percepta/evidence/investigation-workspace/screenshots/ipad-landscape.png",
+        ".percepta/evidence/investigation-workspace/screenshots/narrow-phone.png",
+        ".percepta/evidence/investigation-workspace/screenshots/desktop-reference.png"
+      ]
+    },
+    {
+      "requirement": "visual-regression",
+      "kind": "visual-regression",
+      "required": false,
+      "status": "Unavailable",
+      "reason": "No baseline exists for \u0027ipad-portrait\u0027. | No baseline exists for \u0027ipad-landscape\u0027. | No baseline exists for \u0027narrow-phone\u0027. | No baseline exists for \u0027desktop-reference\u0027.",
+      "summary": "Visual regression evidence is incomplete or differs.",
+      "source": "playwright",
+      "evidenceReferences": [
+        ".percepta/evidence/investigation-workspace/screenshots/ipad-portrait.png",
+        ".percepta/evidence/investigation-workspace/screenshots/ipad-landscape.png",
+        ".percepta/evidence/investigation-workspace/screenshots/narrow-phone.png",
+        ".percepta/evidence/investigation-workspace/screenshots/desktop-reference.png"
+      ]
+    },
+    {
+      "requirement": "semantic-visual-review",
+      "kind": "semantic-visual-review",
+      "required": false,
+      "status": "Unavailable",
+      "reason": "No semantic visual review evidence was supplied.",
+      "summary": "Semantic visual review is supporting evidence and was not supplied.",
+      "source": "external-semantic-review",
+      "evidenceReferences": []
+    }
+  ]
+}

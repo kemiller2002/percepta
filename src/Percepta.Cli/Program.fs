@@ -3,6 +3,7 @@ open System.IO
 open System.Security.Cryptography
 open System.Text
 open System.Text.Json
+open System.Threading.Tasks
 open Percepta.Core
 open Percepta.Core.Compilation
 open Percepta.Core.Evidence
@@ -265,202 +266,408 @@ module Cli =
 
             if failed then 2 else 0
 
-    let verifyCommand root args =
-        task {
-            match resolveSingleContract root args with
-            | Error error ->
-                eprintfn "%s" error
-                return 2
-            | Ok contractPath ->
-                match loadContract contractPath with
-                | Error errors ->
-                    for error in errors do
-                        eprintfn "%s" error
-
-                    return 2
-                | Ok contract ->
-                    match Compilation.compile contract with
-                    | Error issues ->
-                        for issue in issues do
-                            eprintfn "%A" issue
-
-                        return 2
-                    | Ok _ ->
-                        let screen = screenId contract.Id
-
-                        match tryOption "--url" args with
-                        | None ->
-                            eprintfn "verify requires --url <rendered-page-url-or-file>."
-                            return 2
-                        | Some target ->
-                            let fixtures =
-                                allOptions "--fixture" args
-                                |> List.map (fun path ->
-                                    if Path.IsPathRooted path then path else Path.Combine(root, path))
-
-                            let evidenceRoot = Path.Combine(root, ".percepta", "evidence", screen)
-
-                            let screenshots =
-                                tryOption "--screenshots" args
-                                |> Option.map (fun path -> if Path.IsPathRooted path then path else Path.Combine(root, path))
-                                |> Option.defaultValue (Path.Combine(evidenceRoot, "screenshots"))
-
-                            let baselines =
-                                tryOption "--baselines" args
-                                |> Option.map (fun path -> if Path.IsPathRooted path then path else Path.Combine(root, path))
-                                |> Option.defaultValue (Path.Combine(root, ".percepta", "baselines", screen))
-
-                            let url =
-                                if Uri.IsWellFormedUriString(target, UriKind.Absolute) then
-                                    target
-                                else
-                                    Path.Combine(root, target)
-
-                            let semanticReviewPath =
-                                tryOption "--semantic-review" args
-                                |> Option.map (fun path ->
-                                    if Path.IsPathRooted path then path else Path.Combine(root, path))
-
-                            let semanticReview = semanticReviewPath |> Option.map readExternalReview
-
-                            let options: BrowserVerification.Options =
-                                {
-                                    Url = url
-                                    StateFixturePaths = fixtures
-                                    ScreenshotDirectory = screenshots
-                                    BaselineDirectory = baselines
-                                    UpdateBaselines = hasFlag "--update-baselines" args
-                                }
-
-                            match sourceIdentity root, artifactMetadata () with
-                            | Error error, _
-                            | _, Error error ->
-                                eprintfn "%s" error
-                                return 2
-                            | Ok(sourceRoot, repository, sourceRevision), Ok artifactMetadata ->
-                                match
-                                    collectInputs
-                                        sourceRoot
-                                        sourceRevision
-                                        contractPath
-                                        url
-                                        fixtures
-                                        semanticReviewPath
-                                        // Updating replaces the baselines without comparing them, so they are not inputs.
-                                        (if options.UpdateBaselines then None else Some baselines)
-                                with
-                                | Error error ->
-                                    eprintfn "%s" error
-                                    return 2
-                                | Ok inputs ->
-                                    let! adapterResults = BrowserVerification.verify options contract
-
-                                    let resultForRequirement (requirement: EvidenceRequirement) =
-                                        match requirement.Kind with
-                                        | ContractValidation ->
-                                            toEvidenceRecord
-                                                requirement
-                                                "percepta-core"
-                                                Passed
-                                                "Typed contract parsed and validated successfully."
-                                                [ contractPath ]
-                                        | SemanticVisualReview ->
-                                            match semanticReview with
-                                            | Some review ->
-                                                toEvidenceRecord
-                                                    requirement
-                                                    "external-semantic-review"
-                                                    review.Status
-                                                    review.Summary
-                                                    review.References
-                                            | None ->
-                                                toEvidenceRecord
-                                                    requirement
-                                                    "external-semantic-review"
-                                                    (Unavailable "No semantic visual review evidence was supplied.")
-                                                    "Semantic visual review is supporting evidence and was not supplied."
-                                                    []
-                                        | kind ->
-                                            match adapterResults |> List.tryFind (fun result -> result.Kind = kind) with
-                                            | Some result ->
-                                                toEvidenceRecord
-                                                    requirement
-                                                    "playwright"
-                                                    result.Status
-                                                    result.Summary
-                                                    result.EvidenceReferences
-                                            | None ->
-                                                toEvidenceRecord
-                                                    requirement
-                                                    "percepta"
-                                                    (Unavailable $"No adapter produced evidence for {Compilation.evidenceKindName kind}.")
-                                                    "Required verification adapter evidence is unavailable."
-                                                    []
-
-                                    let records =
-                                        contract.EvidenceRequirements |> List.map resultForRequirement
-
-                                    let references =
-                                        evidenceReferences sourceRoot sourceRevision inputs records
-
-                                    match relativePath sourceRoot contractPath with
-                                    | Error error ->
-                                        eprintfn "%s" error
-                                        return 2
-                                    | Ok contractReference ->
-                                        let configuration =
-                                            {
-                                                ContractReference = contractReference
-                                                ContractSha256 = contractHash contract
-                                                UpdateBaselines = options.UpdateBaselines
-                                            }
-
-                                        match
-                                            Percepta.Cli.EvidenceRuntime.createReport
-                                                sourceRoot
-                                                repository
-                                                sourceRevision
-                                                screen
-                                                (DateTimeOffset.UtcNow.ToString("O"))
-                                                contract.Id
-                                                inputs
-                                                configuration
-                                                artifactMetadata.Artifact
-                                                artifactMetadata.Dependencies
-                                                records
-                                                references
-                                        with
-                                        | Error error ->
-                                            eprintfn "%s" error
-                                            return 2
-                                        | Ok report ->
-                                            let output =
-                                                tryOption "--out" args
-                                                |> Option.map (fun path ->
-                                                    if Path.IsPathRooted path then path else Path.Combine(root, path))
-                                                |> Option.defaultValue (
-                                                    Path.Combine(root, ".percepta", "evidence", $"{screen}.evidence.json")
-                                                )
-
-                                            ensureDirectoryForFile output
-                                            File.WriteAllText(output, EvidenceEnvelope.serialize report)
-
-                                            for result in report.EvaluationResults do
-                                                let status, _ = statusName result.Status
-                                                let marker = if result.Required then "*" else " "
-                                                printfn
-                                                    "%s %-24s %-18s %s"
-                                                    marker
-                                                    (verificationId result.Requirement)
-                                                    status
-                                                    result.Summary
-
-                                            printfn "Evidence: %s" output
-                                            printfn "Evidence digest: %s" report.EvidenceDigest
-                                            printfn "Complete: %b" (report.Outcome = Satisfied)
-
-                                            return if report.Outcome = Satisfied then 0 else 3
+    /// Why a verification produced no evidence. Exit code 2 is invalid input; 3 is a run that stopped.
+    type private Stop =
+        {
+            ExitCode: int
+            Reasons: string list
+            Records: EvidenceRecord list
         }
+
+    let private invalidInput reasons =
+        Error { ExitCode = 2; Reasons = reasons; Records = [] }
+
+    let private resolveFrom root (path: string) =
+        if Path.IsPathRooted path then path else Path.Combine(root, path)
+
+    let private resolveAbsolute root (path: string) =
+        if Path.IsPathRooted path then path else Path.GetFullPath(Path.Combine(root, path))
+
+    let private loadExistingContract path =
+        if File.Exists path then
+            loadContract path
+        else
+            Error [ $"Contract not found: {path}" ]
+
+    let private unreadableFixture path =
+        try
+            use document = JsonDocument.Parse(File.ReadAllText path)
+
+            if document.RootElement.ValueKind = JsonValueKind.Object then
+                None
+            else
+                Some $"State fixture is not a JSON object: {path}"
+        with :? JsonException as ex ->
+            Some $"State fixture is not valid JSON: {path}: {ex.Message}"
+
+    let private recordForRequirement contractPath semanticReview (adapterResults: BrowserVerification.AdapterEvidence list) (requirement: EvidenceRequirement) =
+        match requirement.Kind with
+        | ContractValidation ->
+            toEvidenceRecord
+                requirement
+                "percepta-core"
+                Passed
+                "Typed contract parsed and validated successfully."
+                [ contractPath ]
+        | SemanticVisualReview ->
+            match semanticReview with
+            | Some review ->
+                toEvidenceRecord requirement "external-semantic-review" review.Status review.Summary review.References
+            | None ->
+                toEvidenceRecord
+                    requirement
+                    "external-semantic-review"
+                    (Unavailable "No semantic visual review evidence was supplied.")
+                    "Semantic visual review is supporting evidence and was not supplied."
+                    []
+        | kind ->
+            match adapterResults |> List.tryFind (fun result -> result.Kind = kind) with
+            | Some result ->
+                toEvidenceRecord requirement "playwright" result.Status result.Summary result.EvidenceReferences
+            | None ->
+                toEvidenceRecord
+                    requirement
+                    "percepta"
+                    (Unavailable $"No adapter produced evidence for {Compilation.evidenceKindName kind}.")
+                    "Required verification adapter evidence is unavailable."
+                    []
+
+    /// Runs one verification. An Error means that there is no evidence, and says why.
+    let private runVerification root args runId contractPath (contract: ScreenContract) target =
+        task {
+            let screen = screenId contract.Id
+            let fixtures = allOptions "--fixture" args |> List.map (resolveFrom root)
+            let evidenceRoot = Path.Combine(root, ".percepta", "evidence", screen)
+
+            let screenshots =
+                tryOption "--screenshots" args
+                |> Option.map (resolveFrom root)
+                |> Option.defaultValue (Path.Combine(evidenceRoot, "screenshots"))
+
+            let baselines =
+                tryOption "--baselines" args
+                |> Option.map (resolveFrom root)
+                |> Option.defaultValue (Path.Combine(root, ".percepta", "baselines", screen))
+
+            let url =
+                if Uri.IsWellFormedUriString(target, UriKind.Absolute) then
+                    target
+                else
+                    Path.Combine(root, target)
+
+            let semanticReviewPath = tryOption "--semantic-review" args |> Option.map (resolveFrom root)
+            let semanticReview = semanticReviewPath |> Option.map readExternalReview
+
+            let options: BrowserVerification.Options =
+                {
+                    Url = url
+                    StateFixturePaths = fixtures
+                    ScreenshotDirectory = screenshots
+                    BaselineDirectory = baselines
+                    UpdateBaselines = hasFlag "--update-baselines" args
+                }
+
+            match sourceIdentity root, artifactMetadata () with
+            | Error error, _
+            | _, Error error -> return invalidInput [ error ]
+            | Ok(sourceRoot, repository, sourceRevision), Ok artifactMetadata ->
+                let prepared =
+                    collectInputs
+                        sourceRoot
+                        sourceRevision
+                        contractPath
+                        url
+                        fixtures
+                        semanticReviewPath
+                        // Updating replaces the baselines without comparing them, so they are not inputs.
+                        (if options.UpdateBaselines then None else Some baselines)
+                    |> Result.bind (fun inputs ->
+                        relativePath sourceRoot contractPath
+                        |> Result.map (fun contractReference -> inputs, contractReference))
+
+                match prepared, prepared |> Result.map (fun _ -> List.choose unreadableFixture fixtures) with
+                | Error error, _ -> return invalidInput [ error ]
+                | _, Ok(_ :: _ as problems) -> return invalidInput problems
+                | Ok(inputs, contractReference), _ ->
+                    let! run = BrowserVerification.verifyRecorded options contract
+
+                    let records =
+                        contract.EvidenceRequirements
+                        |> List.map (recordForRequirement contractPath semanticReview run.Evidence)
+
+                    let stopped reason =
+                        Error { ExitCode = 3; Reasons = [ reason ]; Records = records }
+
+                    match run.StoppedEarly with
+                    | Some reason -> return stopped $"The browser checks could not start or finish: {reason}"
+                    | None ->
+                        return
+                            createReport
+                                sourceRoot
+                                repository
+                                sourceRevision
+                                screen
+                                runId
+                                (DateTimeOffset.UtcNow.ToString("O"))
+                                contract.Id
+                                inputs
+                                (identifyLoadedFiles sourceRoot sourceRevision run.LoadedFiles)
+                                {
+                                    ContractReference = contractReference
+                                    ContractSha256 = contractHash contract
+                                    UpdateBaselines = options.UpdateBaselines
+                                }
+                                artifactMetadata.Artifact
+                                artifactMetadata.Dependencies
+                                records
+                                (evidenceReferences sourceRoot sourceRevision inputs records)
+                            |> Result.mapError (fun error -> { ExitCode = 3; Reasons = [ error ]; Records = records })
+        }
+
+    let private jsonText path (names: string list) =
+        try
+            use document = JsonDocument.Parse(File.ReadAllText path)
+
+            let value =
+                (Some document.RootElement, names)
+                ||> List.fold (fun element (name: string) ->
+                    element
+                    |> Option.filter (fun value -> value.ValueKind = JsonValueKind.Object)
+                    |> Option.bind (fun value ->
+                        match value.TryGetProperty name with
+                        | true, found -> Some found
+                        | _ -> None))
+
+            value
+            |> Option.filter (fun value -> value.ValueKind = JsonValueKind.String)
+            |> Option.map _.GetString()
+        with
+        | :? JsonException
+        | :? IOException -> None
+
+    let private evidenceDirectory root = Path.Combine(root, ".percepta", "evidence")
+
+    /// Where this run's result belongs. The contract may be unreadable: then the result that names it is used.
+    let private resultPath root args contractPath =
+        let isFileName (name: string) = name <> "" && Path.GetFileName name = name
+
+        let fromScreen path =
+            jsonText path [ "screen" ]
+            |> Option.filter isFileName
+            |> Option.map (fun screen -> Path.Combine(evidenceDirectory root, $"{screen}.evidence.json"))
+
+        // The reference is relative to the Git repository, which can stand above the project.
+        let bases = root :: (Percepta.Cli.GitSource.topLevel root |> Result.toOption |> Option.toList)
+
+        let fromEarlierResult path =
+            if Directory.Exists(evidenceDirectory root) then
+                Directory.GetFiles(evidenceDirectory root, "*.evidence.json")
+                |> Array.tryFind (fun file ->
+                    jsonText file [ "configuration"; "contractReference" ]
+                    |> Option.exists (fun reference ->
+                        bases |> List.exists (fun from -> Path.GetFullPath(resolveFrom from reference) = Path.GetFullPath path)))
+            else
+                None
+
+        tryOption "--out" args
+        |> Option.map (resolveFrom root)
+        |> Option.orElseWith (fun () -> contractPath |> Option.bind fromScreen)
+        |> Option.orElseWith (fun () -> contractPath |> Option.bind fromEarlierResult)
+
+    let private lastAttemptPath root = Path.Combine(evidenceDirectory root, "last-attempt.json")
+
+    /// Holds the result path against other runs on this machine. Error means that another run has it.
+    /// Where no lock can be made, the run id in the file still protects a newer result.
+    let private claim (path: string) : Result<IDisposable option, unit> =
+        let name = Path.GetFullPath path |> System.Text.Encoding.UTF8.GetBytes |> EvidenceEnvelope.sha256Bytes
+        let lockPath = Path.Combine(Path.GetTempPath(), $"percepta-{name.Substring(0, 32)}.lock")
+
+        try
+            let held =
+                new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose)
+
+            Ok(Some held)
+        with
+        | :? UnauthorizedAccessException -> Ok None
+        | :? IOException when File.Exists lockPath -> Error()
+        | :? IOException -> Ok None
+
+    /// Replaces whatever stands at the result path before the run starts, runs, and writes what happened.
+    /// `run` gets a function that writes the final result; it answers false when a newer run owns the file.
+    /// `run` returns an exit code, or the reasons there is no result; `write` states those reasons.
+    let private replacingResult
+        path
+        (runId: string)
+        (write: string -> RunResult.Superseded option -> string -> 'a -> unit)
+        (nothingYet: 'a)
+        (run: ((string -> unit) -> bool) -> Task<Result<int, int * string list * 'a>>)
+        =
+        let refuse (reason: string) =
+            eprintfn "DID NOT RUN: %s" reason
+            2
+
+        let replaced =
+            "A newer run has replaced the result, so this run did not write its own. This run's outcome is not recorded."
+
+        let writeIfOurs (writeResult: string -> unit) =
+            match path with
+            | Some path when RunResult.runIdOf path = Some runId ->
+                writeResult path
+                true
+            | Some _ ->
+                eprintfn "%s" replaced
+                false
+            | None -> false
+
+        let record superseded reason details =
+            writeIfOurs (fun path -> write path superseded reason details) |> ignore
+
+        let start superseded =
+            task {
+                try
+                    match! run writeIfOurs with
+                    | Ok exitCode -> return exitCode
+                    | Error(exitCode, reasons, details) ->
+                        if path.IsSome then
+                            record superseded (String.concat " | " reasons) details
+
+                        for reason in reasons do
+                            eprintfn "DID NOT RUN: %s" (LoadedFiles.redactAddresses reason)
+
+                        match path with
+                        | Some path -> printfn "Result: %s" path
+                        | None -> eprintfn "No result file was written, because the screen is not known. Pass --out."
+
+                        return exitCode
+                with ex ->
+                    // The message can quote an address, so only its shortened form goes further.
+                    let reason = LoadedFiles.redactAddresses ex.Message
+
+                    if path.IsSome then
+                        record superseded $"An unexpected fault stopped the run: {reason}" nothingYet
+
+                    return raise (InvalidOperationException $"{ex.GetType().Name}: {reason}")
+            }
+
+        /// Moves the earlier result aside and puts the placeholder in its place.
+        let prepare path =
+            try
+                let superseded = RunResult.supersede path
+                write path superseded "The run started but did not finish." nothingYet
+                Ok superseded
+            with
+            | :? IOException
+            | :? UnauthorizedAccessException as ex ->
+                Error
+                    $"The earlier result cannot be moved aside or replaced: {path} ({ex.Message}). If a result stands there, it is from an earlier run, not from this one. Nothing was run."
+
+        task {
+            match path with
+            | None -> return! start None
+            | Some path ->
+                match claim path with
+                | Error() ->
+                    return
+                        refuse
+                            $"Another run is writing the same result: {path}. Wait for it to end, or pass another --out. Nothing was run."
+                | Ok held ->
+                    use _ = held |> Option.toObj
+
+                    match prepare path with
+                    | Error reason -> return refuse reason
+                    | Ok superseded ->
+                        superseded
+                        |> Option.iter (fun kept ->
+                            printfn "Earlier result kept: %s" (Path.Combine(Path.GetDirectoryName(Path.GetFullPath path), kept.File)))
+
+                        return! start superseded
+        }
+
+    let private printReport output (report: EvidenceReport) =
+        for result in report.EvaluationResults do
+            let status, _ = statusName result.Status
+            let marker = if result.Required then "*" else " "
+            printfn "%s %-24s %-18s %s" marker (verificationId result.Requirement) status result.Summary
+
+        for file in defaultArg report.LoadedFiles [] |> List.filter (_.BoundToSource >> not) do
+            printfn "NOT IN COMMIT: %s" (LoadedFiles.describeUnbound file)
+
+        let converted =
+            [
+                yield! report.Inputs |> List.choose (fun input -> input.GitConversion |> Option.map (fun how -> input.Path, how))
+                yield!
+                    defaultArg report.LoadedFiles []
+                    |> List.choose (fun file -> file.GitConversion |> Option.map (fun how -> file.Location, how))
+            ]
+
+        for path, how in List.distinct converted do
+            printfn "Matches the commit after a Git conversion (%s): %s" how path
+
+        printfn "Evidence: %s" output
+        printfn "Evidence digest: %s" report.EvidenceDigest
+        printfn "Complete: %b" (report.Outcome = Satisfied)
+
+    let verifyCommand root args =
+        let contractPath = resolveSingleContract root args
+        let output = resultPath root args (Result.toOption contractPath)
+        let runId = Guid.NewGuid().ToString "D"
+
+        /// The target as typed can hold a token, also when it is not a valid address.
+        let withoutTarget (reason: string) =
+            match tryOption "--url" args with
+            | Some target when target <> "" -> reason.Replace(target, LoadedFiles.withoutSecrets target)
+            | _ -> reason
+
+        let writeDidNotRun path superseded reason records =
+            let screen = contractPath |> Result.toOption |> Option.bind (fun path -> jsonText path [ "screen" ])
+            RunResult.writeDidNotRun path superseded reason (RunResult.evidenceFields runId screen DateTimeOffset.UtcNow records)
+
+        let prepare () =
+            contractPath
+            |> Result.mapError List.singleton
+            |> Result.bind (fun path ->
+                loadExistingContract path
+                |> Result.bind (fun contract ->
+                    match Compilation.compile contract, tryOption "--url" args with
+                    | Error issues, _ -> Error(issues |> List.map string)
+                    | _, None -> Error [ "verify requires --url <rendered-page-url-or-file>." ]
+                    | Ok _, Some target -> Ok(path, contract, target)))
+
+        /// Without a result path, `status` still has to learn that the last attempt did not run.
+        let noteUnattributed reasons =
+            if output.IsNone && Directory.Exists(Path.Combine(root, ".percepta")) then
+                writeDidNotRun (lastAttemptPath root) None (String.concat " | " reasons) []
+
+        if output.IsSome && File.Exists(lastAttemptPath root) then
+            File.Delete(lastAttemptPath root)
+
+        replacingResult output runId writeDidNotRun [] (fun writeResult ->
+            task {
+                let! result =
+                    match prepare () with
+                    | Error reasons -> Task.FromResult(invalidInput reasons)
+                    | Ok(path, contract, target) ->
+                        task {
+                            try
+                                return! runVerification root args runId path contract target
+                            with ex ->
+                                return raise (InvalidOperationException(withoutTarget ex.Message))
+                        }
+
+                match result, output with
+                | Error stop, _ ->
+                    let reasons = stop.Reasons |> List.map withoutTarget
+                    noteUnattributed reasons
+                    return Error(stop.ExitCode, reasons, stop.Records)
+                | Ok _, None -> return Error(2, [ "The result has no path. Pass --out." ], [])
+                | Ok report, Some path ->
+                    let isWritten = writeResult (fun path -> File.WriteAllText(path, EvidenceEnvelope.serialize report))
+
+                    if isWritten then
+                        printReport path report
+
+                    return Ok(if isWritten && report.Outcome = Satisfied then 0 else 3)
+            })
 
     /// Maps adapter evidence onto a contract's declared evidence requirements (no semantic review is
     /// supplied in an application run, so that evidence is Unavailable, never assumed).
@@ -498,14 +705,21 @@ module Cli =
             Records: EvidenceRecord list
         }
 
-    let private writeApplicationReport (path: string) (application: string) (baseUrl: string) allowNotApplicable (orphans: string list) complete (runs: ScreenRun list) =
+    /// The query comes from the committed bindings. Only the user name and password can be secret.
+    let private withoutCredentials (address: string) =
+        match Uri.TryCreate(address, UriKind.Absolute) with
+        | true, uri when uri.UserInfo <> "" -> address.Replace(uri.UserInfo + "@", "")
+        | _ -> address
+
+    let private writeApplicationReport (path: string) (runId: string) (application: string) (baseUrl: string) allowNotApplicable (orphans: string list) complete (runs: ScreenRun list) =
         ensureDirectoryForFile path
         use stream = File.Create(path)
         use writer = new Utf8JsonWriter(stream, JsonWriterOptions(Indented = true))
         writer.WriteStartObject()
         writer.WriteString("schema", "percepta.application-verification/1")
         writer.WriteString("application", application)
-        writer.WriteString("baseUrl", baseUrl)
+        writer.WriteString("runId", runId)
+        writer.WriteString("baseUrl", LoadedFiles.withoutSecrets baseUrl)
         // A served application is not a revision-bound input; this report is not a v1 evidence envelope.
         writer.WriteBoolean("revisionBoundEvidence", false)
         writer.WriteBoolean("allowNotApplicable", allowNotApplicable)
@@ -534,7 +748,7 @@ module Cli =
             | Binding.Pass -> ()
 
             run.AppScreen |> Option.iter (fun value -> writer.WriteString("appScreen", value))
-            run.Url |> Option.iter (fun value -> writer.WriteString("url", value))
+            run.Url |> Option.iter (fun value -> writer.WriteString("url", withoutCredentials value))
             writer.WriteStartArray("evidence")
 
             for record in run.Records do
@@ -560,9 +774,9 @@ module Cli =
 
     /// Verifies every contract under the contracts directory against the application screens named in
     /// its bindings (docs/SCREEN-BINDING.md). Exit 0 only when the run is complete.
-    let verifyAppCommand root args =
+    let private runApplication root args runId writeResult =
         task {
-            let resolvePath (path: string) = if Path.IsPathRooted path then path else Path.GetFullPath(Path.Combine(root, path))
+            let resolvePath = resolveAbsolute root
 
             let bindingsPath =
                 tryOption "--bindings" args |> Option.map resolvePath |> Option.defaultValue (Path.Combine(root, ".percepta", "bindings.json"))
@@ -582,20 +796,15 @@ module Cli =
 
             match tryOption "--base-url" args, File.Exists bindingsPath, Directory.Exists contractsDirectory with
             | None, _, _ ->
-                eprintfn "verify-app requires --base-url <url> (the served application, e.g. http://127.0.0.1:4321/)."
-                return 2
+                return Error(2, [ "verify-app requires --base-url <url> (the served application, e.g. http://127.0.0.1:4321/)." ], ())
             | _, false, _ ->
-                eprintfn "Screen bindings not found: %s (see docs/SCREEN-BINDING.md)." bindingsPath
-                return 2
+                return Error(2, [ $"Screen bindings not found: {bindingsPath} (see docs/SCREEN-BINDING.md)." ], ())
             | _, _, false ->
-                eprintfn "Contracts directory not found: %s" contractsDirectory
-                return 2
+                return Error(2, [ $"Contracts directory not found: {contractsDirectory}" ], ())
             | Some baseUrlText, true, true ->
                 match Binding.parse (File.ReadAllText bindingsPath) with
                 | Error errors ->
-                    eprintfn "Screen bindings are invalid (%s):" bindingsPath
-                    errors |> List.iter (eprintfn "  %s")
-                    return 2
+                    return Error(2, $"Screen bindings are invalid ({bindingsPath})." :: errors, ())
                 | Ok bindings ->
                     let baseUrl =
                         let normalized =
@@ -703,12 +912,9 @@ module Cli =
 
                     let complete = Binding.complete allowNotApplicable orphans.Length (runs |> List.map _.Verdict)
 
-                    let output =
-                        tryOption "--out" args
-                        |> Option.map resolvePath
-                        |> Option.defaultValue (Path.Combine(root, ".percepta", "evidence", "application-verification.json"))
-
-                    writeApplicationReport output bindings.Application baseUrl allowNotApplicable orphans complete runs
+                    let isWritten =
+                        writeResult (fun output ->
+                            writeApplicationReport output runId bindings.Application baseUrl allowNotApplicable orphans complete runs)
 
                     for run in runs do
                         let detail =
@@ -723,10 +929,36 @@ module Cli =
                     for orphan in orphans do
                         printfn "%-15s %-40s %s" "ORPHAN-BINDING" orphan "binding names a contract that does not exist"
 
-                    printfn "Report: %s" output
                     printfn "Complete: %b" complete
-                    return if complete then 0 else 3
+                    return Ok(if isWritten && complete then 0 else 3)
         }
+
+    let verifyAppCommand root args =
+        let output =
+            tryOption "--out" args
+            |> Option.map (resolveAbsolute root)
+            |> Option.defaultValue (Path.Combine(evidenceDirectory root, "application-verification.json"))
+
+        let runId = Guid.NewGuid().ToString "D"
+
+        let writeDidNotRun path superseded reason () =
+            RunResult.writeDidNotRun path superseded reason (fun writer ->
+                writer.WriteString("runId", runId)
+                writer.WriteString("schema", "percepta.application-verification/1")
+                writer.WriteBoolean("revisionBoundEvidence", false)
+                writer.WriteStartArray "screens"
+                writer.WriteEndArray())
+
+        replacingResult (Some output) runId writeDidNotRun () (fun writeResult ->
+            task {
+                let! result = runApplication root args runId writeResult
+
+                if Result.isOk result then
+                    printfn "Report: %s" output
+
+                return result
+            })
+
 
     let artifactMetadataCommand args =
         try
@@ -781,7 +1013,24 @@ module Cli =
                         ]
                 }
 
-            writeValidationResult outputPath path result
+            writeValidationResult outputPath path [] result
+            3
+        | Some path when (RunResult.didNotRunReason path).IsSome ->
+            let reason = RunResult.didNotRunReason path |> Option.defaultValue ""
+
+            let result =
+                {
+                    Status = Invalid
+                    Findings =
+                        [
+                            {
+                                Code = "PERCEPTA.EVIDENCE.DID_NOT_RUN"
+                                Message = $"The verification did not run, so there is no evidence: {reason}"
+                            }
+                        ]
+                }
+
+            writeValidationResult outputPath path [] result
             3
         | Some path ->
             match EvidenceEnvelope.deserialize (File.ReadAllText(path)) with
@@ -798,7 +1047,7 @@ module Cli =
                                 })
                     }
 
-                writeValidationResult outputPath path result
+                writeValidationResult outputPath path [] result
                 3
             | Ok report ->
                 match sourceIdentity sourceRoot with
@@ -815,7 +1064,7 @@ module Cli =
                                 ]
                         }
 
-                    writeValidationResult outputPath path result
+                    writeValidationResult outputPath path [] result
                     4
                 | Ok(actualRoot, repository, revision) ->
                     let trustedArtifact =
@@ -844,13 +1093,28 @@ module Cli =
                             }
                             report
 
+                    let notes =
+                        if report.LoadedFiles.IsSome then
+                            []
+                        else
+                            [
+                                $"Evidence contract {report.SchemaVersion} does not record the files the page loaded, so they were not checked."
+                            ]
+
+                    notes |> List.iter (eprintfn "Note: %s")
+
+                    let findings code messages =
+                        messages |> List.map (fun message -> { Code = code; Message = message })
+
+                    let wrongInputs, wrongFiles = revisionMismatches actualRoot revision report
+
                     let revisionFindings =
-                        inputRevisionMismatches actualRoot revision report.Inputs
-                        |> List.map (fun message ->
-                            {
-                                Code = "PERCEPTA.EVIDENCE.INPUT_SOURCE_MISMATCH"
-                                Message = message
-                            })
+                        findings
+                            "PERCEPTA.EVIDENCE.INPUT_SOURCE_MISMATCH"
+                            wrongInputs
+                        @ findings
+                            "PERCEPTA.EVIDENCE.LOADED_FILE_SOURCE_MISMATCH"
+                            wrongFiles
 
                     let result =
                         if List.isEmpty revisionFindings then
@@ -861,7 +1125,7 @@ module Cli =
                                 Findings = baseResult.Findings @ revisionFindings
                             }
 
-                    writeValidationResult outputPath path result
+                    writeValidationResult outputPath path notes result
 
                     match result.Status with
                     | Valid -> 0
@@ -920,17 +1184,39 @@ module Cli =
                 else
                     []
 
+        if explicitEvidence.IsNone && File.Exists(lastAttemptPath root) then
+            RunResult.didNotRunReason (lastAttemptPath root)
+            |> Option.iter (fun reason ->
+                printfn
+                    "LAST ATTEMPT DID NOT RUN, and could not be tied to a contract. The results below are older. %s"
+                    (reason.Split('\n')[0]))
+
         if List.isEmpty files then
             printfn "No Percepta evidence reports found."
             1
         else
+            let head = sourceIdentity root |> Result.toOption |> Option.map (fun (_, _, revision) -> revision)
+
             for file in files do
                 try
                     use document = JsonDocument.Parse(File.ReadAllText(file))
                     let rootElement = document.RootElement
-                    let screen = rootElement.GetProperty("screen").GetString()
                     let complete = rootElement.GetProperty("complete").GetBoolean()
-                    printfn "%s  complete=%b  %s" screen complete file
+
+                    match RunResult.didNotRunReason file with
+                    | Some reason ->
+                        let screen = jsonText file [ "screen" ] |> Option.defaultValue "(unknown screen)"
+                        printfn "%s  DID NOT RUN  complete=false  %s  %s" screen file (reason.Split('\n')[0])
+                    | None ->
+                        let screen = rootElement.GetProperty("screen").GetString()
+
+                        let stale =
+                            match jsonText file [ "sourceRevision" ], head with
+                            | Some revision, Some current when revision <> current ->
+                                $"  STALE: for commit {revision}, not the current {current}"
+                            | _ -> ""
+
+                        printfn "%s  complete=%b  %s%s" screen complete file stale
                 with ex ->
                     eprintfn "Could not read %s: %s" file ex.Message
 

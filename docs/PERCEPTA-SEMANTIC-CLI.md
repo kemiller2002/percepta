@@ -87,8 +87,8 @@ needs root or `sudo`. To keep browsers in a known location, set
 
 `doctor` exits `0` only when every contract parses and Chromium launches. If
 no browser is available, it prints `Browser FAILED` and exits `4`. In that
-state `verify` reports the browser checks as `Unavailable` and exits `3`. A
-missing browser never counts as a pass.
+state `verify` reports the browser checks as `Unavailable`, writes a result with
+`outcome: "did-not-run"` and exits `3`. A missing browser never counts as a pass.
 
 ## 5. Verify a screen
 
@@ -99,15 +99,23 @@ the root, and resolves relative paths against that root.
 ```sh
 percepta verify \
   --contract .percepta/contracts/<screen>.json \
-  --url http://localhost:5173/<route>       \
+  --url dist/<screen>.html                   \
   --fixture tests/percepta/<state-a>.json    \
   --fixture tests/percepta/<state-b>.json    \
   --out artifacts/percepta/<screen>.evidence.json
 ```
 
-- Evidence contract `1.0.0` requires `--url` to identify a local file (a path
+- The evidence contract requires `--url` to identify a local file (a path
   or `file://` URL), so the validator can bind its bytes to the recorded source
   revision. HTTP(S) targets are rejected rather than recorded without provenance.
+- Every file the page loads must also be committed and unchanged. A changed or
+  uncommitted script, or a font from another site, exits `3` with
+  `NOT IN COMMIT:` lines that name it. Commit the files, or copy remote ones into
+  the repository. Shared workers, worklets and WebRTC also stop a run from being
+  complete. Validate evidence on a separate clean checkout. See
+  [Loaded files](PERCEPTA-EVIDENCE-CONTRACT.md#loaded-files).
+- `verify` renames the earlier result at `--out` before it starts. It never
+  deletes it.
 - Pass one `--fixture` for each state the contract declares, including one for
   every condition a state projection or a conditional region uses. Every
   matching fixture is checked. Without fixtures,
@@ -122,14 +130,16 @@ percepta verify \
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | Every required evidence category is acceptable. `complete` is `true`. |
-| `3` | At least one required category is `Failed` or `Unavailable`. Not complete. |
-| `2` | Invalid input, such as a missing `--url` or an invalid contract. |
+| `0` | Every required evidence category is acceptable, and every loaded file is the commit's. `complete` is `true`. |
+| `3` | A required category is `Failed` or `Unavailable`, a loaded file is not the commit's, or the run stopped early. Not complete. |
+| `2` | Invalid input, such as a missing `--url` or an invalid contract. The run did not happen. |
 | `1` | Unknown command (usage was printed). |
 | `10` | Unexpected operational fault. The message includes a reference ID. |
 
-Treat any exit code other than `0` as not complete. Also read the report: it
-follows `schemas/percepta-evidence.schema.json` (`schemaVersion` `1.0.0`). The
+Treat any exit code other than `0` as not complete. When a run does not happen,
+the result file says so: `outcome` is `did-not-run` and `reason` says why. An old
+pass is never left there. Also read the report: it
+follows `schemas/percepta-evidence.schema.json` (`schemaVersion` `1.1.0`). The
 `complete` field must be `true`, and each entry in `results` has `requirement`,
 `kind`, `required`, `status` (`Passed`, `Failed`, `Unavailable`,
 `NotApplicable` or `AcceptedDeviation`), `summary`, `source` and
@@ -145,14 +155,16 @@ if [ "$code" -ne 0 ] || [ "$(jq -r .complete "$evidence")" != "true" ]; then
   echo "Percepta evidence is not acceptable (exit $code):" >&2
   jq -r '.results[] | select(.required and (.status != "Passed" and .status != "NotApplicable" and .status != "AcceptedDeviation"))
          | "  \(.requirement): \(.status) - \(.summary)"' "$evidence" >&2
+  jq -r 'select(.outcome == "did-not-run") | "  Did not run: \(.reason)"' "$evidence" >&2
+  jq -r '.loadedFiles[]? | select(.boundToSource | not) | "  Not in the commit: \(.location)"' "$evidence" >&2
   exit 1
 fi
 ```
 
-Contract 1.0.0 also records and hashes the actual experiment inputs, effective
+Contract 1.1.0 also records and hashes the actual inputs, every loaded file, effective
 configuration, Git source revision, running Percepta artifact, resolved
 dependencies, and durable evidence artifacts. See
-[Percepta evidence contract 1.0.0](PERCEPTA-EVIDENCE-CONTRACT.md). Validate a
+[Percepta evidence contract 1.1.0](PERCEPTA-EVIDENCE-CONTRACT.md). Validate a
 package independently with:
 
 ```sh
@@ -196,6 +208,7 @@ builds the linux-x64 archive and runs it in an `ubuntu:24.04` container with no
   without them;
 - every machine-addressable adversarial mutant from
   `tests/Percepta.Adversarial.Tests` fails verification;
+- a run without a browser replaces an old pass and keeps it aside;
 - every evidence report validates against the schema.
 
 On the other platforms, CI checks only that `percepta version` starts on a

@@ -152,5 +152,51 @@
     "title": "Version Percepta experiment evidence and bind it to reproducible inputs and runtime identities",
     "type": "decision-record",
     "updated": "2026-10-25"
+  },
+  {
+    "confidence": "high",
+    "created": "2026-12-28",
+    "decision_type": "engineering",
+    "derived_from": [],
+    "id": "DF-PERCEPTA-2026-0005",
+    "path": "research/decisions/DF-PERCEPTA-2026-0005--record-every-loaded-file.md",
+    "provenance": {
+      "contributions": {
+        "EXE-20261229T021350509Z-a7859d07": {
+          "actor": {
+            "id": "anthropic/claude-code",
+            "kind": "agent",
+            "model": "unknown",
+            "provider": "anthropic",
+            "runtime": "claude-code"
+          },
+          "at": "2026-12-29T02:13:50Z",
+          "operations": [
+            "created"
+          ],
+          "reason": "Record every loaded file and never leave a stale pass"
+        }
+      }
+    },
+    "related_documents": [
+      "research/decisions/DF-PERCEPTA-2026-0004--version-evidence-contract.md",
+      "docs/PERCEPTA-EVIDENCE-CONTRACT.md",
+      "schemas/percepta-evidence.schema.json"
+    ],
+    "research_area": "percepta-evidence",
+    "status": "accepted",
+    "superseded_by": [],
+    "supersedes": [],
+    "supporting_evidence": [
+      "tests/Percepta.Evidence.Tests"
+    ],
+    "tags": [
+      "percepta",
+      "evidence",
+      "reproducibility"
+    ],
+    "title": "Record every file a page loads, and never leave an old pass as the result of a run that did not happen",
+    "type": "decision-record",
+    "updated": "2026-12-28"
   }
 ]

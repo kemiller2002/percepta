@@ -151,7 +151,7 @@ complete="$(evidence_complete evidence/repeat.json)" || fail "evidence/repeat.js
 [ "$complete" = "true" ] || fail "repeated canonical evidence is not complete"
 cd "$consumer"
 
-step "Evidence contract v1.0.0 positive, reproducibility and negative matrix"
+step "Evidence contract v1.1.0 positive, reproducibility and negative matrix"
 "$repo_root/distribution/percepta-semantic/evidence-contract-smoke.sh" \
   "$percepta" \
   "$consumer" \
@@ -192,6 +192,21 @@ run "$percepta" verify \
 [ "$code" -ne 0 ] || fail "verification without fixtures exited 0"
 complete="$(evidence_complete evidence/no-fixtures.json)" || fail "evidence/no-fixtures.json does not validate against the schema"
 [ "$complete" = "false" ] || fail "evidence without fixtures claims completion"
+
+step "A run without a browser replaces an old pass and keeps it aside"
+cp evidence/pass.json evidence/stale.json
+export PLAYWRIGHT_BROWSERS_PATH="$work/no-browsers"
+run "$percepta" verify \
+  --contract .percepta/contracts/indy-init-investigation-workspace.json \
+  --url fixtures/index.html \
+  --fixture fixtures/blocked.json \
+  --fixture fixtures/legal.json \
+  --out evidence/stale.json
+export PLAYWRIGHT_BROWSERS_PATH="$work/browsers"
+[ "$code" -eq 3 ] || fail "verification without a browser exited $code, expected 3"
+complete="$(evidence_complete evidence/stale.json)" || fail "evidence/stale.json does not validate against the schema"
+[ "$complete" = "false" ] || fail "the result of a run without a browser claims completion"
+cmp -s evidence/pass.json evidence/stale.superseded-*.json || fail "the earlier evidence was not kept unchanged"
 
 step "status reads the evidence"
 run "$percepta" status --evidence evidence/pass.json

@@ -13,6 +13,7 @@ on:
       - "examples/indy-init/**"
       - "tests/Percepta.Core.Tests/**"
       - "tests/Percepta.Binding.Tests/**"
+      - "tests/Percepta.Evidence.Tests/**"
       - "tests/Percepta.Adversarial.Tests/**"
       - "research/experiments/**"
       - "research/hypotheses/**"
@@ -33,6 +34,7 @@ on:
       - "examples/indy-init/**"
       - "tests/Percepta.Core.Tests/**"
       - "tests/Percepta.Binding.Tests/**"
+      - "tests/Percepta.Evidence.Tests/**"
       - "tests/fixtures/**"
       - "tests/experiment-0002-scoring.sh"
       - ".percepta/contracts/**"
@@ -80,6 +82,9 @@ jobs:
       - name: Build screen-binding tests
         run: dotnet build tests/Percepta.Binding.Tests/Percepta.Binding.Tests.fsproj --configuration Release
 
+      - name: Build evidence tests
+        run: dotnet build tests/Percepta.Evidence.Tests/Percepta.Evidence.Tests.fsproj --configuration Release
+
       - name: Run Percepta.Core tests
         run: dotnet run --project tests/Percepta.Core.Tests/Percepta.Core.Tests.fsproj --configuration Release
 
@@ -110,6 +115,9 @@ jobs:
 
       - name: Run screen-binding browser tests
         run: dotnet run --project tests/Percepta.Binding.Tests/Percepta.Binding.Tests.fsproj --configuration Release
+
+      - name: Run evidence and exit-code tests
+        run: dotnet run --project tests/Percepta.Evidence.Tests/Percepta.Evidence.Tests.fsproj --configuration Release
 
       - name: Prove an unbound or excluded screen never passes (verify-app)
         shell: bash

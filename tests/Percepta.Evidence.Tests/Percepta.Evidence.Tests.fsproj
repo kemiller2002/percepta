@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The command is run as a separate process; the reference only makes sure it is built. -->
+    <ProjectReference Include="../../src/Percepta.Cli/Percepta.Cli.fsproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/Percepta.Core/Percepta.Core.fsproj" />
+    <ProjectReference Include="../../src/Percepta.Adapter.Playwright/Percepta.Adapter.Playwright.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="Workspace.fs" />
+    <Compile Include="LoadedFileTests.fs" />
+    <Compile Include="StaleResultTests.fs" />
+    <Compile Include="ForeignCodeTests.fs" />
+    <Compile Include="CheckoutTests.fs" />
+    <Compile Include="AttemptTests.fs" />
+    <Compile Include="../Percepta.Adversarial.Tests/Gate.fs" />
+    <Compile Include="ExitCodeTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+</Project>
