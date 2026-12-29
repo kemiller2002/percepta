@@ -43,7 +43,7 @@ module LoadRecorder =
         match Uri.TryCreate(address, UriKind.Absolute) with
         | true, uri when List.contains uri.Scheme [ "data"; "blob"; "about" ] -> None
         | true, uri when uri.IsFile && String.IsNullOrEmpty uri.Host -> Some(OnDisk uri.LocalPath)
-        | true, uri -> Some(Elsewhere(originOf uri))
+        | true, uri -> Some(Elsewhere(Addresses.originOf uri))
         | _ -> Some(Elsewhere "unknown")
 
     // The browser reports decoded text, which loses a byte-order mark, so the disk is read instead.
@@ -299,7 +299,7 @@ module LoadRecorder =
         let missed =
             NetworkLog.contacts networkLog
             |> List.filter (fun contact -> contact.Kind <> "network" || not (reported.Contains(addressOf contact.Address)))
-            |> List.map (fun contact -> unseen (Elsewhere(originOf contact.Address)) contact.Kind)
+            |> List.map (fun contact -> unseen (Elsewhere(Addresses.originOf contact.Address)) contact.Kind)
 
         loads @ List.distinct missed
 

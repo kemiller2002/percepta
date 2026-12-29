@@ -5,6 +5,7 @@ open System.IO
 open System.Security.Cryptography
 open System.Text
 open System.Text.Json
+open System.Text.RegularExpressions
 
 type InstallationManifest =
     { SchemaVersion: int
@@ -31,6 +32,19 @@ type Inspection =
 module Lifecycle =
     [<Literal>]
     let ToolVersion = "0.1.0"
+
+    let private addressPattern = Regex(@"^[A-Za-z][A-Za-z0-9+.\-]*://")
+
+    /// Why this target cannot be a folder. An address can hold a secret, so the message does not repeat it.
+    let unusableTarget (target: string) =
+        if addressPattern.IsMatch target then
+            Some "--target needs a folder, but got an address. The address is left out here, because it can hold a secret. Nothing was changed."
+        else
+            None
+
+    /// .NET quotes whole paths, and the target as typed can hold a secret.
+    let private withoutTarget (target: string) (message: string) =
+        message.Replace(Path.GetFullPath target, "the target folder")
 
     [<Literal>]
     let private ConfigurationVersion = 1
@@ -149,7 +163,7 @@ Stable verification hooks include:
                     Error [ $"{ManifestPath} is missing required lifecycle fields." ]
             with
             | :? JsonException as ex -> Error [ $"{ManifestPath} is not valid JSON: {ex.Message}" ]
-            | ex -> Error [ $"Unable to read {ManifestPath}: {ex.Message}" ]
+            | ex -> Error [ $"Unable to read {ManifestPath}: {withoutTarget target ex.Message}" ]
 
     let private manifestContent () =
         use stream = new MemoryStream()
@@ -412,7 +426,7 @@ Stable verification hooks include:
 
             Ok()
         with ex ->
-            Error [ $"Percepta repository lifecycle write failed: {ex.Message}" ]
+            Error [ $"Percepta repository lifecycle write failed: {withoutTarget target ex.Message}" ]
 
     let describeChange =
         function

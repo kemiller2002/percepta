@@ -17,6 +17,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="TypedAddress.fs" />
+    <Compile Include="RemoteAddress.fs" />
     <Compile Include="GitSource.fs" />
     <Compile Include="EvidenceRuntime.fs" />
     <Compile Include="Program.fs" />

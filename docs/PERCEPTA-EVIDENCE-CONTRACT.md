@@ -101,9 +101,50 @@ in the local Git configuration, so this matters most for files with `gitConversi
 Use the same line-ending settings there, because digests are of the files as checked out.
 It ignores Git replacement objects.
 
-Results and messages never hold the path, query, fragment or user name of a remote address,
-because these can hold secrets. It never holds the query or fragment of a local
-address. Addresses in browser error messages are shortened in the same way.
+Results and messages leave out the user name, password, query and fragment of an address,
+because these can hold secrets. This also covers mistyped addresses, and addresses typed where a
+path belongs. A message that lost something ends with
+"(Parts of an address that can hold secrets were left out.)".
+
+What stays of an address depends on the place:
+
+| Place | What stays |
+| --- | --- |
+| `loadedFiles` | Scheme, host and port of a remote address. The path of a local file. |
+| Messages and reasons | Scheme, host and port of a remote address. The path of a local one. |
+| `evidenceReferences` of an external semantic review | The path too. The review file itself is not changed. |
+| `repository` | The path too, because it names the repository. |
+| `baseUrl` and `url` of [`verify-app`](SCREEN-BINDING.md#running) | The path too. |
+
+**Not recognised as secrets:**
+
+- A secret inside the path of an address, such as `https://host/reset/SECRET`. This includes a
+  password that is typed with a `/` after digits, as in `http://user:12/34@host`.
+- Text that is no address, such as `token=SECRET` in an error of the page. Only the secrets of
+  addresses on the command line are also removed from such text. Those shorter than 8 characters
+  (passwords: 4) are removed only from addresses. The queries in committed bindings are not removed.
+- Text without `//` that names another host, such as `user:SECRET@other` in an error of the page.
+- The name of a file or folder that you choose, such as `--out "a.json?token=SECRET"`.
+
+`repository` holds the Git remote only when its shape is known:
+
+- `http(s)`, `ssh` and `git` addresses, `git@host:path`, `[git@host:2222]:path` and
+  `codecommit::region://name`;
+- local paths: `/path`, `./path`, `../path`, `~/path`, a bare relative path, a drive letter,
+  `\\server\share`, `file:///path` and `file://server/share`.
+
+It never holds a password or query. The user name of an `ssh` address or of `name@host:path` stays,
+because it can decide which repository is meant and is no secret. The user name of a web address and
+the profile name of `codecommit` are left out.
+
+Any other remote is recorded as a fixed text. `verify` can still pass then, but its evidence names no
+repository and never validates. `verify` says so in a `NOTE:`. Set the remote to a usual address with
+`git remote set-url origin <address>` and run `verify` again. Keep passwords and tokens in a Git
+credential helper, not in the address. Evidence of earlier versions stays valid when its remote
+has a known shape, also when it holds a password or token.
+
+- `--out`, `--screenshots` and `--baselines` refuse an address (`scheme://`), because it would become a file name.
+- Percepta does not change earlier results. Those of earlier versions can still hold secrets.
 
 Limits:
 

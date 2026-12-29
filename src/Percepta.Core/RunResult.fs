@@ -76,7 +76,7 @@ module RunResult =
         writer.WriteStartObject()
         writer.WriteString("outcome", DidNotRunOutcome)
         writer.WriteBoolean("complete", false)
-        writer.WriteString("reason", LoadedFiles.redactAddresses reason)
+        writer.WriteString("reason", Addresses.hideSecrets reason)
 
         match superseded with
         | Some kept ->

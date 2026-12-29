@@ -25,6 +25,8 @@
     <Compile Include="CheckoutTests.fs" />
     <Compile Include="AttemptTests.fs" />
     <Compile Include="TemporaryFolderTests.fs" />
+    <Compile Include="SecretTests.fs" />
+    <Compile Include="RemoteTests.fs" />
     <Compile Include="../Percepta.Adversarial.Tests/Gate.fs" />
     <Compile Include="ExitCodeTests.fs" />
     <Compile Include="Program.fs" />

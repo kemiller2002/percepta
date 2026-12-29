@@ -135,11 +135,15 @@ let private unexpectedFault area =
     write app output """{"schema":"percepta.application-verification/1","complete":true}"""
     let bound = Path.Combine(repositoryRoot, "tests", "fixtures", "bound-app")
 
+    let contracts = Path.Combine(area, "unreadable-contracts")
+    Directory.CreateDirectory contracts |> ignore
+    runShell contracts "ln -s /nowhere contract.json"
+
     let run =
         percepta app [
-            "verify-app"; "--base-url"; ""
+            "verify-app"; "--base-url"; "."
             "--bindings"; Path.Combine(bound, "bindings.json")
-            "--contracts"; Path.Combine(bound, "contracts")
+            "--contracts"; contracts
         ]
 
     [

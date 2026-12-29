@@ -715,8 +715,8 @@ module BrowserVerification =
             return [ structural; stateProjection; interaction; accessibility; responsive; visual ]
         }
 
-    let private stoppedEarly (message: string) =
-        let reason = LoadedFiles.redactAddresses message
+    let private stoppedEarly secretAddresses (message: string) =
+        let reason = Addresses.hideSecretsOf secretAddresses message
 
         {
             Evidence =
@@ -726,7 +726,7 @@ module BrowserVerification =
             StoppedEarly = Some reason
         }
 
-    let private withBrowser (recorder: LoadRecorder.Recorder) (url: string) (body: IPage -> Task<AdapterEvidence list>) =
+    let private withBrowser (recorder: LoadRecorder.Recorder) secretAddresses (url: string) (body: IPage -> Task<AdapterEvidence list>) =
         task {
             try
                 let! playwright = Microsoft.Playwright.Playwright.CreateAsync()
@@ -741,7 +741,7 @@ module BrowserVerification =
                 let! loadedFiles = recorder.Watch browser context
                 let! page = context.NewPageAsync()
 
-                do! page.GotoAsync(url) :> Task
+                do! page.GotoAsync(normalizeUrl url) :> Task
 
                 let! results = body page
                 let! files = loadedFiles ()
@@ -763,7 +763,7 @@ module BrowserVerification =
                     with own ->
                         own
 
-                return stoppedEarly cause.Message
+                return stoppedEarly secretAddresses cause.Message
         }
 
     /// Verifies a page and records every file it loaded.
@@ -777,10 +777,10 @@ module BrowserVerification =
                 PrivateFolder.check folder
 
                 return!
-                    withBrowser (LoadRecorder.recorder folder) (normalizeUrl options.Url) (fun page ->
+                    withBrowser (LoadRecorder.recorder folder) [ options.Url ] options.Url (fun page ->
                         runChecks page options contract fixtures)
             with PrivateFolder.Unusable reason ->
-                return stoppedEarly reason
+                return stoppedEarly [ options.Url ] reason
         }
 
     let verify options contract =
@@ -839,8 +839,8 @@ module BrowserVerification =
 
     /// Verifies a contract against the application screen it is bound to. The screen identity must be
     /// established before any other check runs; state-dependent checks report the state-injection gap
-    /// instead of silently checking the default state.
-    let verifyBound (target: ScreenTarget) (options: Options) (contract: ScreenContract) =
+    /// instead of silently checking the default state. No message repeats a secret of `secretAddresses`.
+    let verifyBoundWithout secretAddresses (target: ScreenTarget) (options: Options) (contract: ScreenContract) =
         let fixtures = options.StateFixturePaths |> List.map loadFixture
 
         let check page =
@@ -891,9 +891,24 @@ module BrowserVerification =
 
         // A served application is not bound to a commit, so its files are not recorded.
         task {
-            let! run = withBrowser LoadRecorder.ignoreFiles (normalizeUrl options.Url) check
-            return run.Evidence
+            let! run = withBrowser LoadRecorder.ignoreFiles secretAddresses options.Url check
+            // The page knows its own address, and a check can quote the page.
+            let hide = Addresses.withoutKnownSecrets secretAddresses
+
+            let hideIn (result: AdapterEvidence) =
+                { result with
+                    Summary = hide result.Summary
+                    Status =
+                        match result.Status with
+                        | Failed reason -> Failed(hide reason)
+                        | Unavailable reason -> Unavailable(hide reason)
+                        | status -> status }
+
+            return run.Evidence |> List.map hideIn
         }
+
+    let verifyBound target (options: Options) contract =
+        verifyBoundWithout [ options.Url ] target options contract
 
     let doctor () =
         task {

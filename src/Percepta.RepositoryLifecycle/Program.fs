@@ -22,6 +22,9 @@ module Cli =
         |> Option.defaultValue (Directory.GetCurrentDirectory())
         |> Path.GetFullPath
 
+    let unusableTarget args =
+        tryOption "--target" args |> Option.bind Lifecycle.unusableTarget
+
     let private stateName =
         function
         | Uninstalled -> "uninstalled"
@@ -269,6 +272,9 @@ let private execute argv =
     let args = argv |> Array.toList
 
     match args with
+    | _ when (Cli.unusableTarget args).IsSome ->
+        Cli.unusableTarget args |> Option.iter (eprintfn "%s")
+        4
     | [ "--version" ] ->
         printfn "%s" Lifecycle.ToolVersion
         0
