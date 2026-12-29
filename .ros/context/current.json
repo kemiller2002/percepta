@@ -4,7 +4,7 @@
   "repository": "percepta",
   "actor": "anthropic/claude-code",
   "startedAt": "2026-09-24T04:22:02.116Z",
-  "updatedAt": "2026-12-29T10:28:45Z",
+  "updatedAt": "2026-12-29T10:28:50Z",
   "baselineDirtyPaths": [],
   "workItems": [
     {
@@ -1232,13 +1232,44 @@
     {
       "id": "WI-0019",
       "type": "task",
-      "state": "active",
-      "semanticState": "active",
-      "evidence": [],
-      "updatedAt": "2026-12-29T10:28:45Z",
+      "state": "complete",
+      "semanticState": "complete",
+      "evidence": [
+        {
+          "type": "implementation",
+          "path": "src/Percepta.Core/Addresses.fs"
+        },
+        {
+          "type": "tests",
+          "path": "tests/Percepta.Evidence.Tests/SecretTests.fs"
+        }
+      ],
+      "updatedAt": "2026-12-29T10:28:50Z",
       "telemetryExecutionIds": [
         "EXE-20261229T102846498Z-bc386d14"
-      ]
+      ],
+      "latestCheckpoint": {
+        "id": "7d0517d7a46d7bcc160ee4f2",
+        "recordedAt": "2026-12-29T10:28:49Z",
+        "executionId": "EXE-20261229T102846498Z-bc386d14",
+        "repository": "percepta",
+        "branch": "claude/frame-files-and-temp-space",
+        "commit": "553109a083fbefd8bb1293ed7b85d52d0360eb71",
+        "remote": {
+          "name": "origin",
+          "url": "https://github.com/kemiller2002/percepta"
+        },
+        "remoteBranch": "claude/frame-files-and-temp-space",
+        "remoteCommit": "553109a083fbefd8bb1293ed7b85d52d0360eb71",
+        "summary": "Secrets in typed addresses and Git remotes are left out of evidence, reports and messages; 340 evidence checks pass",
+        "nextAction": "Complete",
+        "verification": {
+          "status": "verified",
+          "mechanism": "git-remote-observation"
+        }
+      },
+      "completedAt": "2026-12-29T10:28:50Z",
+      "conclusion": "Secrets in typed addresses and Git remotes are left out of evidence, reports and messages; 340 evidence checks pass"
     }
   ]
 }
