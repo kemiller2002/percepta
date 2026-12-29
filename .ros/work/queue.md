@@ -27,7 +27,7 @@
 | WI-0015 | Upgrade to echelon-current 1.43.0 (Praxis 3.25.0 -> 3.26.0) | complete |  | medium |
 | WI-0016 | Check every matching fixture and refuse content nobody can see | complete |  | medium |
 | WI-0017 | Record every file a page loads, and never leave a stale pass | complete |  | medium |
-| WI-0018 | Pass pages with sandboxed frames, and use far less temporary space | ready |  | medium |
+| WI-0018 | Pass pages with sandboxed frames, and use far less temporary space | complete |  | medium |
 | WI-INDY-UI-001 | Add and validate Indy Init Percepta screen contracts | complete | percepta, indy-init | high |
 | WI-PERCEPTA-CI-PIN-001 | Pin workflow actions to commits | complete |  | medium |
 | WI-PERCEPTA-EX0002-EVAL | Record EX-PERCEPTA-2026-0002 frozen first-pass evaluation results | complete | percepta, experiment | high |
